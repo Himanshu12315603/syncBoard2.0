@@ -1,5 +1,11 @@
-export const API_URL = import.meta.env["VITE_API_URL"] || "http://localhost:3000";
-export const WS_URL = import.meta.env["VITE_WS_URL"] || "ws://localhost:8080";
+export const API_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:3000";
+
+export const WS_URL =
+  import.meta.env.VITE_WS_URL || "ws://localhost:8080";
+
+console.log("API URL:", API_URL);
+console.log("WS URL:", WS_URL);
 
 const TOKEN_KEY = "syncboard_token";
 
