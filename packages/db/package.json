@@ -8,6 +8,10 @@
     "@types/pg": "^8.20.3",
     "prisma": "^7.9.1"
   },
+  "scripts": {
+    "generate": "prisma generate --schema=prisma/schema.prisma"
+  },
+
   "exports": {
     "./client": "./index.ts"
   },
