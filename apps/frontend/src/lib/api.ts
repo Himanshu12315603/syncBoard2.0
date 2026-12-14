@@ -1,4 +1,11 @@
-export const API_URL = import.meta.env.VITE_API_URL;
+// export const API_URL = import.meta.env.VITE_API_URL;
+
+export const API_URL =
+  import.meta.env.VITE_API_URL || "https://syncboard2-0.onrender.com";
+
+export const WS_URL =
+  import.meta.env.VITE_WS_URL || "wss://syncboard2-0.onrender.com";
+
 
 if (!API_URL) {
   throw new Error("VITE_API_URL is not set");
@@ -7,9 +14,6 @@ if (!API_URL) {
 if (!import.meta.env.VITE_API_URL) {
   throw new Error("VITE_API_URL missing at build time");
 }
-
-export const WS_URL =
-  import.meta.env.VITE_WS_URL || "ws://localhost:8080";
 
 console.log("API URL:", API_URL);
 console.log("WS URL:", WS_URL);
