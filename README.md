@@ -1,159 +1,367 @@
-# Turborepo starter
+# SyncBoard 2.0
 
-This Turborepo starter is maintained by the Turborepo core team.
+A modern, real-time collaborative project management platform inspired by Trello, built with cutting-edge web technologies. SyncBoard enables teams to plan, track, and manage tasks with live collaboration features.
 
-## Using this example
+![SyncBoard](https://img.shields.io/badge/SyncBoard-2.0-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen)
 
-Run the following command:
+## ✨ Features
 
-```sh
-npx create-turbo@latest
+- **Real-time Collaboration**: Live board updates with WebSocket synchronization
+- **Multi-Workspace Support**: Create and manage multiple organizations/workspaces
+- **Kanban Boards**: Drag-and-drop task management with customizable columns
+- **Team Management**: Invite members, assign roles (admin/member)
+- **Task Tracking**: Create issues with descriptions, move between sections
+- **Comments System**: Collaborate on tasks with threaded comments
+- **Search Functionality**: Quick search across all tasks and descriptions
+- **User Presence**: See team members currently online
+- **Responsive Design**: Works seamlessly across desktop and mobile devices
+- **JWT Authentication**: Secure token-based authentication
+- **AI-Powered Features** (Optional):
+  - **Auto-generate task descriptions** from titles using AI
+  - **Improve existing descriptions** with AI assistance
+  - **Smart task suggestions** based on board content
+  - **Comment summarization** for long discussion threads
+
+## 🏗️ Architecture
+
+SyncBoard 2.0 is a monorepo built with **Turborepo** for efficient development and deployment.
+
+### Tech Stack
+
+| Component | Technology |
+|-----------|------------|
+| **Frontend** | TanStack Start, React 19, Tailwind CSS, Radix UI |
+| **Backend** | Express.js, TypeScript |
+| **WebSocket** | Native WebSocket Server |
+| **Database** | PostgreSQL with Prisma ORM |
+| **Auth** | JWT (JSON Web Tokens) |
+| **Build Tool** | Turborepo |
+| **Package Manager** | Bun |
+| **Styling** | Tailwind CSS v4 |
+
+### Project Structure
+
+```
+syncBoard2.0/
+├── apps/
+│   ├── backend/          # Express.js REST API server
+│   ├── frontend/         # TanStack Start React application
+│   └── ws/               # WebSocket server for real-time sync
+├── packages/
+│   ├── db/               # Prisma database client & schema
+│   ├── ui/               # Shared React UI components
+│   ├── eslint-config/    # Shared ESLint configuration
+│   └── typescript-config/ # Shared TypeScript configuration
+└── turbo.json            # Turborepo configuration
 ```
 
-## What's inside?
+## 🚀 Getting Started
 
-This Turborepo includes the following packages/apps:
+### Prerequisites
 
-### Apps and Packages
+- **Node.js** >= 18
+- **Bun** >= 1.3.6 (recommended package manager)
+- **PostgreSQL** database
+- **Git**
 
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
+### Installation
 
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
+1. **Clone the repository**
+   ```bash
+   git clone <your-repo-url>
+   cd syncBoard2.0
+   ```
 
-### Utilities
+2. **Install dependencies**
+   ```bash
+   bun install
+   ```
 
-This Turborepo has some additional tools already setup for you:
+3. **Set up environment variables**
 
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
+   Create a `.env` file in the root directory with the following variables:
 
-### Build
+   ```env
+   # Database
+   DATABASE_URL="postgresql://user:password@localhost:5432/syncboard"
 
-To build all apps and packages, run the following command:
+   # JWT Secret (generate a strong random string)
+   JWT_SECRET="your-super-secret-jwt-key"
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+   # Backend
+   PORT=3000
 
-```sh
-cd my-turborepo
-turbo build
+   # WebSocket
+   WS_PORT=8080
+
+   # Frontend URL (for CORS)
+   FRONTEND_URL="http://localhost:5173"
+
+   # AI Features (Optional - for AI-powered features)
+   VITE_OPENAI_API_KEY="sk-your-openai-api-key-here"
+   ```
+
+4. **Set up the database**
+
+   ```bash
+   cd packages/db
+   bun run generate
+   # Run migrations if needed
+   npx prisma migrate dev
+   ```
+
+5. **Start the development servers**
+
+   Using Turborepo (recommended):
+   ```bash
+   bun run dev
+   ```
+
+   Or start individual services:
+   ```bash
+   # Terminal 1 - Backend
+   cd apps/backend
+   bun run dev
+
+   # Terminal 2 - WebSocket
+   cd apps/ws
+   bun run dev
+
+   # Terminal 3 - Frontend
+   cd apps/frontend
+   bun run dev
+   ```
+
+6. **Access the application**
+
+   - Frontend: http://localhost:5173
+   - Backend API: http://localhost:3000
+   - WebSocket: ws://localhost:8080
+
+## 📖 Usage
+
+### First Time Setup
+
+1. **Sign Up / Login**: Create an account or log in
+2. **Create a Workspace**: Click "Create workspace" in the sidebar
+3. **Create a Board**: As an admin, click the "+" button next to "BOARDS"
+4. **Add Columns**: Create sections like "To Do", "In Progress", "Done"
+5. **Add Tasks**: Click the "+" button in any column to create issues
+6. **Invite Team Members**: Use "Team & Invites" to add collaborators
+
+### Daily Workflow
+
+- **Drag & Drop**: Move tasks between columns by dragging
+- **Search**: Press `/` to quickly search tasks
+- **Collaborate**: See real-time updates when team members make changes
+- **Comment**: Add comments to tasks for discussion
+- **Switch Workspaces**: Use the workspace dropdown to switch between organizations
+
+### AI-Powered Features (Optional)
+
+SyncBoard includes AI features to enhance your productivity. To enable them, add your OpenAI API key to the `.env` file:
+
+```env
+VITE_OPENAI_API_KEY="sk-your-openai-api-key-here"
 ```
 
-Without global `turbo`, use your package manager:
+Available AI features:
 
-```sh
-cd my-turborepo
-npx turbo build
-bun dlx turbo build
-bun exec turbo build
+1. **Generate Task Descriptions**: When creating a new task, click "Generate with AI" to auto-generate a description based on the task title.
+
+2. **Improve Descriptions**: In the task detail dialog, click "Improve with AI" to enhance an existing description with better clarity and structure.
+
+3. **Smart Task Suggestions**: Click the "AI Suggestions" button in the top bar to get intelligent suggestions for tasks you might be missing on your board.
+
+4. **Comment Summarization**: When a task has 3+ comments, click "Summarize" to get an AI-generated summary of the discussion.
+
+## 🔧 Development
+
+### Available Scripts
+
+| Command | Description |
+|---------|-------------|
+| `bun run dev` | Start all services in development mode |
+| `bun run build` | Build all apps and packages |
+| `bun run lint` | Run ESLint across the project |
+| `bun run format` | Format code with Prettier |
+| `bun run check-types` | Run TypeScript type checking |
+
+### Running Specific Services
+
+```bash
+# Backend only
+turbo dev --filter=backend
+
+# Frontend only
+turbo dev --filter=frontend
+
+# WebSocket only
+turbo dev --filter=ws
 ```
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+### Database Management
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+```bash
+# Generate Prisma client
+cd packages/db
+bun run generate
 
-```sh
-turbo build --filter=docs
+# View database in Prisma Studio
+npx prisma studio
+
+# Create a new migration
+npx prisma migrate dev --name migration_name
+
+# Reset database (WARNING: deletes all data)
+npx prisma migrate reset
 ```
 
-Without global `turbo`:
+### API Endpoints
 
-```sh
-npx turbo build --filter=docs
-bun exec turbo build --filter=docs
-bun exec turbo build --filter=docs
+#### Authentication
+- `POST /api/auth/register` - Register new user
+- `POST /api/auth/login` - Login user
+- `GET /api/auth/me` - Get current user
+
+#### Organizations
+- `GET /api/organization` - List user's organizations
+- `POST /api/organization` - Create organization
+- `POST /api/organization/join` - Join organization with invite code
+
+#### Boards
+- `GET /api/board/:orgId` - List boards in organization
+- `POST /api/board` - Create board
+- `GET /api/board/detail/:boardId` - Get board details
+- `PUT /api/board/:boardId` - Update board
+- `DELETE /api/board/:boardId` - Delete board
+
+#### Sections
+- `POST /api/section` - Create section
+- `PUT /api/section/:sectionId` - Update section
+- `DELETE /api/section/:sectionId` - Delete section
+
+#### Issues
+- `POST /api/issue/:sectionId` - Create issue
+- `PUT /api/issue/move` - Move issue between sections
+- `PUT /api/issue/:issueId` - Update issue
+- `DELETE /api/issue/:issueId` - Delete issue
+
+#### Comments
+- `POST /api/comment/:issueId` - Add comment
+- `GET /api/comment/:issueId` - Get issue comments
+
+### WebSocket Events
+
+#### Client → Server
+- `join` - Join a board room
+- `issue_moved` - Notify when issue is moved
+- `board_changed` - Notify when board structure changes
+
+#### Server → Client
+- `initial_state` - Send current online users
+- `join` - User joined the board
+- `leave` - User left the board
+- `issue_moved` - Issue moved by another user
+- `board_changed` - Board structure changed
+
+## 🧪 Testing
+
+```bash
+# Run all tests
+bun run test
+
+# Run tests in watch mode
+bun run test:watch
+
+# Run tests for specific package
+cd apps/frontend
+bun test
 ```
 
-### Develop
+## 🏗️ Deployment
 
-To develop all apps and packages, run the following command:
+### Environment Variables for Production
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+Make sure to set these in your production environment:
 
-```sh
-cd my-turborepo
-turbo dev
+```env
+DATABASE_URL="postgresql://..."
+JWT_SECRET="production-secret-key"
+PORT=3000
+WS_PORT=8080
+FRONTEND_URL="https://your-domain.com"
 ```
 
-Without global `turbo`, use your package manager:
+### Deployment Steps
 
-```sh
-cd my-turborepo
-npx turbo dev
-bun exec turbo dev
-bun exec turbo dev
-```
+1. **Build the application**
+   ```bash
+   bun run build
+   ```
 
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+2. **Run database migrations**
+   ```bash
+   cd packages/db
+   npx prisma migrate deploy
+   ```
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+3. **Start services**
+   ```bash
+   # Backend
+   cd apps/backend
+   bun run start
 
-```sh
-turbo dev --filter=web
-```
+   # WebSocket
+   cd apps/ws
+   bun run start
 
-Without global `turbo`:
+   # Frontend (serve built files)
+   cd apps/frontend
+   bun run preview
+   ```
 
-```sh
-npx turbo dev --filter=web
-bun exec turbo dev --filter=web
-bun exec turbo dev --filter=web
-```
+### Recommended Hosting
 
-### Remote Caching
+- **Frontend**: Vercel, Netlify, or Cloudflare Pages
+- **Backend**: Railway, Render, or Fly.io
+- **Database**: Neon, Supabase, or Railway Postgres
+- **WebSocket**: Same as backend (needs persistent connection)
 
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
+## 🤝 Contributing
 
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
+Contributions are welcome! Please follow these steps:
 
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+### Development Guidelines
 
-```sh
-cd my-turborepo
-turbo login
-```
+- Follow the existing code style (ESLint + Prettier)
+- Write meaningful commit messages
+- Add tests for new features
+- Update documentation as needed
 
-Without global `turbo`, use your package manager:
+## 📝 License
 
-```sh
-cd my-turborepo
-npx turbo login
-bun exec turbo login
-bun exec turbo login
-```
+This project is licensed under the MIT License.
 
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
+## 🙏 Acknowledgments
 
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
+- Built with [Turborepo](https://turbo.build/)
+- UI components from [Radix UI](https://www.radix-ui.com/)
+- Styled with [Tailwind CSS](https://tailwindcss.com/)
+- Icons from [Lucide](https://lucide.dev/)
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+## 📞 Support
 
-```sh
-turbo link
-```
+For issues, questions, or contributions, please open an issue on GitHub.
 
-Without global `turbo`:
+---
 
-```sh
-npx turbo link
-bun exec turbo link
-bun exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+Made with ❤️ by the SyncBoard team
