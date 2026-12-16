@@ -13,11 +13,7 @@ interface UseBoardWsOptions {
   onBoardChanged?: () => void;
 }
 
-export function useBoardWebSocket({
-  boardId,
-  onIssueMoved,
-  onBoardChanged,
-}: UseBoardWsOptions) {
+export function useBoardWebSocket({ boardId, onIssueMoved, onBoardChanged }: UseBoardWsOptions) {
   const wsRef = useRef<WebSocket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [onlineUsers, setOnlineUsers] = useState<OnlineUser[]>([]);
@@ -52,9 +48,7 @@ export function useBoardWebSocket({
           const msg = JSON.parse(event.data);
           if (msg.type === "initial_state") {
             const users: OnlineUser[] = Array.isArray(msg.users)
-              ? msg.users.map((u: string | OnlineUser) =>
-                  typeof u === "string" ? { id: u } : u,
-                )
+              ? msg.users.map((u: string | OnlineUser) => (typeof u === "string" ? { id: u } : u))
               : [];
             setOnlineUsers(users);
           } else if (msg.type === "join") {
@@ -98,9 +92,7 @@ export function useBoardWebSocket({
 
   const sendIssueMoved = useCallback((issueId: string, sectionId: string) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(
-        JSON.stringify({ type: "issue_moved", issueId, sectionId }),
-      );
+      wsRef.current.send(JSON.stringify({ type: "issue_moved", issueId, sectionId }));
     }
   }, []);
 

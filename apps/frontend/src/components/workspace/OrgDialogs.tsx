@@ -209,7 +209,10 @@ export function JoinOrgDialog({
 
         <form onSubmit={handleManualSubmit} className="space-y-3 mt-2">
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-secondary-foreground" htmlFor="invite-code">
+            <label
+              className="text-xs font-semibold text-secondary-foreground"
+              htmlFor="invite-code"
+            >
               Invite code
             </label>
             <Input
@@ -223,7 +226,11 @@ export function JoinOrgDialog({
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" className="add-task-button" disabled={loading || !inviteCode.trim()}>
+            <Button
+              type="submit"
+              className="add-task-button"
+              disabled={loading || !inviteCode.trim()}
+            >
               {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span>Join workspace</span>
             </Button>

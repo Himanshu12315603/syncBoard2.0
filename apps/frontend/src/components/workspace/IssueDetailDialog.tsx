@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, MessageCircle, Pencil, Send, Trash2, Check, X } from "lucide-react";
+import { Loader2, MessageCircle, Pencil, Send, Trash2, Check, X, Sparkles } from "lucide-react";
 import { toast } from "sonner";
+import { aiService } from "@/lib/ai-service";
 
 import { api, type IssueItem, type SectionItem } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { AIAssistantButton } from "./AIAssistantButton";
 
 interface IssueDetailDialogProps {
   issue: IssueItem | null;
@@ -52,6 +54,8 @@ export function IssueDetailDialog({
   const [submittingComment, setSubmittingComment] = useState(false);
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingCommentText, setEditingCommentText] = useState("");
+  const [commentSummary, setCommentSummary] = useState<string | null>(null);
+  const [summarizing, setSummarizing] = useState(false);
 
   useEffect(() => {
     if (issue) {
@@ -60,10 +64,15 @@ export function IssueDetailDialog({
       setSectionId(issue.sectionId);
       setNewComment("");
       setEditingCommentId(null);
+      setCommentSummary(null);
     }
   }, [issue]);
 
-  const { data: comments = [], isLoading: commentsLoading, refetch: refetchComments } = useQuery({
+  const {
+    data: comments = [],
+    isLoading: commentsLoading,
+    refetch: refetchComments,
+  } = useQuery({
     queryKey: ["comments", issue?.id],
     queryFn: () => api.getComments(issue!.id),
     enabled: !!issue,
@@ -93,8 +102,9 @@ export function IssueDetailDialog({
       invalidateBoard();
       toast.success("Task updated");
       onClose();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to update task");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to update task";
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -108,8 +118,9 @@ export function IssueDetailDialog({
       onBoardChanged();
       toast.success("Task deleted");
       onClose();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to delete task");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to delete task";
+      toast.error(message);
     } finally {
       setDeleting(false);
     }
@@ -125,8 +136,9 @@ export function IssueDetailDialog({
       await refetchComments();
       invalidateBoard();
       onBoardChanged();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to add comment");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to add comment";
+      toast.error(message);
     } finally {
       setSubmittingComment(false);
     }
@@ -139,8 +151,9 @@ export function IssueDetailDialog({
       setEditingCommentId(null);
       await refetchComments();
       onBoardChanged();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to update comment");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to update comment";
+      toast.error(message);
     }
   };
 
@@ -150,8 +163,33 @@ export function IssueDetailDialog({
       await refetchComments();
       invalidateBoard();
       onBoardChanged();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to delete comment");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to delete comment";
+      toast.error(message);
+    }
+  };
+
+  const handleSummarizeComments = async () => {
+    if (!aiService.isAvailable()) {
+      toast.error("AI feature not available. Please configure OPENAI_API_KEY.");
+      return;
+    }
+
+    setSummarizing(true);
+    try {
+      const summary = await aiService.summarizeComments({
+        comments: comments.map((c) => ({
+          comment: c.comment,
+          author: c.user?.email,
+        })),
+      });
+      setCommentSummary(summary);
+      toast.success("Comments summarized!");
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Failed to summarize comments";
+      toast.error(message);
+    } finally {
+      setSummarizing(false);
     }
   };
 
@@ -167,7 +205,10 @@ export function IssueDetailDialog({
 
         <form onSubmit={handleSaveIssue} className="space-y-3 mt-1">
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-secondary-foreground" htmlFor="edit-issue-title">
+            <label
+              className="text-xs font-semibold text-secondary-foreground"
+              htmlFor="edit-issue-title"
+            >
               Title
             </label>
             <Input
@@ -179,9 +220,21 @@ export function IssueDetailDialog({
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-secondary-foreground" htmlFor="edit-issue-desc">
-              Description
-            </label>
+            <div className="flex items-center justify-between">
+              <label
+                className="text-xs font-semibold text-secondary-foreground"
+                htmlFor="edit-issue-desc"
+              >
+                Description
+              </label>
+              <AIAssistantButton
+                title={title}
+                currentDescription={description}
+                onDescriptionGenerated={setDescription}
+                variant="improve"
+                disabled={!title.trim()}
+              />
+            </div>
             <Textarea
               id="edit-issue-desc"
               rows={3}
@@ -192,9 +245,7 @@ export function IssueDetailDialog({
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-secondary-foreground">
-              Section
-            </label>
+            <label className="text-xs font-semibold text-secondary-foreground">Section</label>
             <Select value={sectionId} onValueChange={setSectionId}>
               <SelectTrigger>
                 <SelectValue />
@@ -217,7 +268,11 @@ export function IssueDetailDialog({
               onClick={handleDeleteIssue}
               disabled={deleting}
             >
-              {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+              {deleting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
               <span>Delete</span>
             </Button>
             <div className="flex items-center gap-2">
@@ -233,16 +288,47 @@ export function IssueDetailDialog({
         </form>
 
         <div className="mt-4 pt-4 border-t border-border space-y-3">
-          <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <MessageCircle className="h-3.5 w-3.5 text-primary" />
-            <span>Comments ({comments.length})</span>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+              <MessageCircle className="h-3.5 w-3.5 text-primary" />
+              <span>Comments ({comments.length})</span>
+            </div>
+            {comments.length > 2 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleSummarizeComments}
+                disabled={summarizing}
+                className="gap-1.5 text-xs h-7"
+              >
+                {summarizing ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3 w-3" />
+                )}
+                <span>Summarize</span>
+              </Button>
+            )}
           </div>
+
+          {commentSummary && (
+            <div className="rounded-lg bg-primary/10 border border-primary/20 p-3 text-xs">
+              <div className="flex items-center gap-1.5 font-semibold text-primary mb-1">
+                <Sparkles className="h-3 w-3" />
+                <span>AI Summary</span>
+              </div>
+              <p className="text-secondary-foreground">{commentSummary}</p>
+            </div>
+          )}
 
           <div className="space-y-2.5 max-h-52 overflow-y-auto pr-1">
             {commentsLoading ? (
               <p className="text-xs text-muted-foreground">Loading comments...</p>
             ) : comments.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No comments yet. Start the discussion.</p>
+              <p className="text-xs text-muted-foreground">
+                No comments yet. Start the discussion.
+              </p>
             ) : (
               comments.map((c) => {
                 const isMine = c.userId === currentUserId;

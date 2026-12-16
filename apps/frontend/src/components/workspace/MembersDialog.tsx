@@ -94,7 +94,10 @@ export function MembersDialog({
 
         {isAdmin && (
           <form onSubmit={handleInvite} className="space-y-2 pt-2">
-            <label className="text-xs font-semibold text-secondary-foreground" htmlFor="invite-email">
+            <label
+              className="text-xs font-semibold text-secondary-foreground"
+              htmlFor="invite-email"
+            >
               Invite a teammate by email
             </label>
             <div className="flex items-center gap-2">
@@ -108,7 +111,11 @@ export function MembersDialog({
                 className="h-9 text-xs"
               />
               <Button type="submit" size="sm" className="add-task-button h-9" disabled={inviting}>
-                {inviting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />}
+                {inviting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <UserPlus className="h-3.5 w-3.5" />
+                )}
                 <span>Invite</span>
               </Button>
             </div>

@@ -1,11 +1,8 @@
 // export const API_URL = import.meta.env.VITE_API_URL;
 
-export const API_URL =
-  import.meta.env.VITE_API_URL || "https://syncboard2-0.onrender.com";
+export const API_URL = import.meta.env.VITE_API_URL || "https://syncboard2-0.onrender.com";
 
-export const WS_URL =
-  import.meta.env.VITE_WS_URL || "wss://syncboard2-0.onrender.com";
-
+export const WS_URL = import.meta.env.VITE_WS_URL || "wss://syncboard2-0.onrender.com";
 
 console.log("API URL:", API_URL);
 console.log("WS URL:", WS_URL);
@@ -37,10 +34,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(
-  path: string,
-  options: RequestInit = {},
-): Promise<T> {
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -154,12 +148,8 @@ export interface CommentItem {
 
 export const api = {
   // Auth
-  signup: (body: {
-    email: string;
-    password: string;
-    profile: string;
-    description: string;
-  }) => request<string>("/api/v1/signup", { method: "POST", body: JSON.stringify(body) }),
+  signup: (body: { email: string; password: string; profile: string; description: string }) =>
+    request<string>("/api/v1/signup", { method: "POST", body: JSON.stringify(body) }),
 
   signin: (body: { email: string; password: string }) =>
     request<string>("/api/v1/signin", { method: "POST", body: JSON.stringify(body) }),
@@ -173,8 +163,7 @@ export const api = {
     }),
 
   // Organizations
-  getOrganizations: () =>
-    request<{ membership: MembershipItem[] }>("/api/v1/organization"),
+  getOrganizations: () => request<{ membership: MembershipItem[] }>("/api/v1/organization"),
 
   createOrganization: (body: { name: string; description: string }) =>
     request<Organization>("/api/v1/organization/create", {
@@ -206,8 +195,7 @@ export const api = {
 
   getMyInvitations: () => request<Invitation[]>("/api/v1/invitations"),
 
-  getOrgInvitations: (orgId: string) =>
-    request<Invitation[]>(`/api/v1/invitations/${orgId}`),
+  getOrgInvitations: (orgId: string) => request<Invitation[]>(`/api/v1/invitations/${orgId}`),
 
   acceptInvitation: (inviteId: string) =>
     request<unknown>(`/api/v1/accept/${inviteId}`, { method: "POST" }),
@@ -219,8 +207,7 @@ export const api = {
   getBoards: (orgId: string) =>
     request<{ board: BoardSummary[] }>(`/api/v1/boards?orgId=${encodeURIComponent(orgId)}`),
 
-  getBoardDetail: (boardId: string) =>
-    request<BoardDetail>(`/api/v1/boards/${boardId}`),
+  getBoardDetail: (boardId: string) => request<BoardDetail>(`/api/v1/boards/${boardId}`),
 
   createBoard: (body: { title: string; orgId: string }) =>
     request<BoardSummary>("/api/v1/boards", {
@@ -278,8 +265,7 @@ export const api = {
     }),
 
   // Comments
-  getComments: (issueId: string) =>
-    request<CommentItem[]>(`/api/v1/comment/${issueId}`),
+  getComments: (issueId: string) => request<CommentItem[]>(`/api/v1/comment/${issueId}`),
 
   createComment: (issueId: string, body: { comment: string }) =>
     request<CommentItem>(`/api/v1/comment/${issueId}`, {

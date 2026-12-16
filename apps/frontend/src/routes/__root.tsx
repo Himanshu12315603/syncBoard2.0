@@ -83,10 +83,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "SyncBoard" },
-      { name: "description", content: "Real-time collaborative workspace for team projects and tasks." },
+      {
+        name: "description",
+        content: "Real-time collaborative workspace for team projects and tasks.",
+      },
       { name: "author", content: "SyncBoard" },
       { property: "og:title", content: "SyncBoard" },
-      { property: "og:description", content: "Real-time collaborative workspace for team projects and tasks." },
+      {
+        property: "og:description",
+        content: "Real-time collaborative workspace for team projects and tasks.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },

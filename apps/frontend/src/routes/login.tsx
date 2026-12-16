@@ -44,7 +44,9 @@ function LoginPage() {
         const token = await api.signup({
           email: email.trim(),
           password,
-          profile: profile.trim() || `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(email.trim())}`,
+          profile:
+            profile.trim() ||
+            `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(email.trim())}`,
           description: description.trim() || "Team member",
         });
         if (token) {
@@ -78,7 +80,9 @@ function LoginPage() {
           </div>
           <div>
             <h1 className="font-heading text-xl font-bold text-foreground">SyncBoard</h1>
-            <p className="text-xs text-muted-foreground">Real-time collaborative Kanban workspace</p>
+            <p className="text-xs text-muted-foreground">
+              Real-time collaborative Kanban workspace
+            </p>
           </div>
         </div>
 
@@ -135,7 +139,10 @@ function LoginPage() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-secondary-foreground" htmlFor="auth-password">
+            <label
+              className="text-xs font-medium text-secondary-foreground"
+              htmlFor="auth-password"
+            >
               Password
             </label>
             <Input
@@ -152,7 +159,10 @@ function LoginPage() {
           {mode === "signup" && (
             <>
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-secondary-foreground" htmlFor="auth-desc">
+                <label
+                  className="text-xs font-medium text-secondary-foreground"
+                  htmlFor="auth-desc"
+                >
                   Role / Bio
                 </label>
                 <Textarea
@@ -164,7 +174,10 @@ function LoginPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-secondary-foreground" htmlFor="auth-profile">
+                <label
+                  className="text-xs font-medium text-secondary-foreground"
+                  htmlFor="auth-profile"
+                >
                   Avatar URL (optional)
                 </label>
                 <Input
