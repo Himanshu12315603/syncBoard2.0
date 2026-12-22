@@ -38,8 +38,8 @@ router.post("/api/v1/signup", async (req: Request, res: Response) => {
     data: {
       email: data.email,
       password: hash,
-      profilePhoto: data.profile,
-      description: data.description,
+      profilePhoto: data.profile || `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(data.email)}`,
+      description: data.description || "Team member",
     },
   });
   const token = jwt.sign(
@@ -48,6 +48,7 @@ router.post("/api/v1/signup", async (req: Request, res: Response) => {
       email: user.email,
     },
     JWT_SECRET,
+    { expiresIn: "7d" },
   );
   return res.status(200).json({
     success: true,
@@ -97,6 +98,7 @@ router.post("/api/v1/signin", async (req: Request, res: Response) => {
       email: existingUser.email,
     },
     JWT_SECRET,
+    { expiresIn: "7d" },
   );
 
   return res.status(200).json({
@@ -196,6 +198,7 @@ router.get(
         email: user.email,
       },
       JWT_SECRET,
+      { expiresIn: "7d" },
     );
 
     // send the browser back into the SPA with the token, instead of dead-ending

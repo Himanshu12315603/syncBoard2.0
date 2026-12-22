@@ -1,5 +1,8 @@
 import express from "express";
 import cors from "cors";
+import { createServer } from "http";
+import { WebSocketServer, WebSocket } from "ws";
+import jwt from "jsonwebtoken";
 import authRouter from "./src/authentication";
 import boardRouter from "./src/board";
 import organizationRouter from "./src/organization";
@@ -8,6 +11,12 @@ import sectionRouter from "./src/section";
 import issueRouter from "./src/issue";
 import commentRouter from "./src/comment";
 import { errorHandler } from "./helper/errorHandler";
+import { prisma } from "db/client";
+
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  throw new Error("JWT_SECRET environment variable is not set");
+}
 
 const app = express();
 const allowedOrigins = [
@@ -47,9 +56,199 @@ app.use(commentRouter);
 
 app.use(errorHandler);
 
-
 const PORT = Number(process.env.PORT) || 3000;
 
-app.listen(PORT, "0.0.0.0", () => {
+const server = createServer(app);
+
+// WebSocket Server Integration
+const wss = new WebSocketServer({ server, path: "/ws" });
+
+interface OnlineUser {
+  id: string;
+  email: string;
+  profile: string | null;
+}
+
+interface ConnectedUser extends OnlineUser {
+  socket: WebSocket;
+}
+
+const boards: Record<string, ConnectedUser[]> = {};
+const joinedRooms = new Map<WebSocket, string>();
+
+wss.on("connection", async (socket, req) => {
+  const url = new URL(req.url || "", `http://${req.headers.host}`);
+  const token = url.searchParams.get("token");
+
+  if (!token) {
+    socket.close();
+    return;
+  }
+
+  let payload: { id: string; email: string };
+
+  try {
+    payload = jwt.verify(token, JWT_SECRET) as { id: string; email: string };
+  } catch {
+    socket.close();
+    return;
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: payload.id },
+  });
+
+  if (!user) {
+    socket.close();
+    return;
+  }
+
+  socket.on("message", async (data) => {
+    try {
+      const parsedData = JSON.parse(data.toString());
+
+      if (parsedData.type === "join") {
+        const boardId = parsedData.boardId;
+
+        // Verify user has access to this board
+        const board = await prisma.boards.findFirst({
+          where: {
+            id: boardId,
+            organization: {
+              membership: {
+                some: {
+                  userId: payload.id,
+                },
+              },
+            },
+          },
+        });
+
+        if (!board) {
+          socket.close();
+          return;
+        }
+
+        // Leave previous board if different
+        const previousBoardId = joinedRooms.get(socket);
+        if (previousBoardId && previousBoardId !== boardId && boards[previousBoardId]) {
+          boards[previousBoardId] = boards[previousBoardId].filter(
+            (member) => member.socket !== socket
+          );
+
+          boards[previousBoardId].forEach((member) => {
+            if (member.socket.readyState === WebSocket.OPEN) {
+              member.socket.send(JSON.stringify({ type: "leave", id: payload.id }));
+            }
+          });
+
+          if (boards[previousBoardId].length === 0) {
+            delete boards[previousBoardId];
+          }
+        }
+
+        joinedRooms.set(socket, boardId);
+
+        if (!boards[boardId]) {
+          boards[boardId] = [];
+        }
+
+        // Notify existing members
+        boards[boardId].forEach(({ socket: memberSocket }) => {
+          if (memberSocket.readyState === WebSocket.OPEN) {
+            memberSocket.send(
+              JSON.stringify({
+                type: "join",
+                id: payload.id,
+                email: user.email,
+                profile: user.profilePhoto,
+              })
+            );
+          }
+        });
+
+        // Add new member
+        boards[boardId].push({
+          id: payload.id,
+          email: user.email,
+          profile: user.profilePhoto,
+          socket,
+        });
+
+        // Send initial state to new member
+        if (socket.readyState === WebSocket.OPEN) {
+          socket.send(
+            JSON.stringify({
+              type: "initial_state",
+              users: boards[boardId]
+                .filter((u) => u.id !== payload.id)
+                .map((u) => ({
+                  id: u.id,
+                  email: u.email,
+                  profile: u.profile,
+                })),
+            })
+          );
+        }
+      } else if (parsedData.type === "issue_moved") {
+        const boardId = joinedRooms.get(socket);
+        if (!boardId || !boards[boardId]) return;
+
+        boards[boardId]
+          .filter((member) => member.socket !== socket)
+          .forEach((member) => {
+            if (member.socket.readyState === WebSocket.OPEN) {
+              member.socket.send(
+                JSON.stringify({
+                  type: "issue_moved",
+                  issueId: parsedData.issueId,
+                  sectionId: parsedData.sectionId,
+                })
+              );
+            }
+          });
+      } else if (parsedData.type === "board_changed") {
+        const boardId = joinedRooms.get(socket);
+        if (!boardId || !boards[boardId]) return;
+
+        boards[boardId]
+          .filter((member) => member.socket !== socket)
+          .forEach((member) => {
+            if (member.socket.readyState === WebSocket.OPEN) {
+              member.socket.send(JSON.stringify({ type: "board_changed" }));
+            }
+          });
+      }
+    } catch (error) {
+      console.error("Failed to handle WebSocket message:", error);
+    }
+  });
+
+  socket.on("close", () => {
+    const joinedRoom = joinedRooms.get(socket);
+    if (!joinedRoom || !boards[joinedRoom]) return;
+
+    const leaving = boards[joinedRoom].find((user) => user.socket === socket);
+
+    boards[joinedRoom] = boards[joinedRoom].filter((user) => user.socket !== socket);
+
+    if (leaving) {
+      boards[joinedRoom].forEach((member) => {
+        if (member.socket.readyState === WebSocket.OPEN) {
+          member.socket.send(JSON.stringify({ type: "leave", id: leaving.id }));
+        }
+      });
+    }
+
+    if (boards[joinedRoom].length === 0) {
+      delete boards[joinedRoom];
+    }
+
+    joinedRooms.delete(socket);
+  });
+});
+
+server.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on port ${PORT}`);
+  console.log(`WebSocket endpoint: ws://0.0.0.0:${PORT}/ws`);
 });

@@ -3,8 +3,8 @@ import z from "zod";
 export const SignupSchema = z.object({
   email: z.email(),
   password: z.string().min(8),
-  profile: z.string(),
-  description: z.string(),
+  profile: z.string().optional(),
+  description: z.string().optional(),
 });
 
 export const SigninSchema = z.object({
