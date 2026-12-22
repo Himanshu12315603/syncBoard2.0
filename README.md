@@ -34,9 +34,9 @@ SyncBoard 2.0 is a monorepo built with **Turborepo** for efficient development a
 |-----------|------------|
 | **Frontend** | TanStack Start, React 19, Tailwind CSS, Radix UI |
 | **Backend** | Express.js, TypeScript |
-| **WebSocket** | Native WebSocket Server |
+| **WebSocket** | Integrated into Express (ws library) |
 | **Database** | PostgreSQL with Prisma ORM |
-| **Auth** | JWT (JSON Web Tokens) |
+| **Auth** | JWT (JSON Web Tokens) + Google OAuth |
 | **Build Tool** | Turborepo |
 | **Package Manager** | Bun |
 | **Styling** | Tailwind CSS v4 |
@@ -46,14 +46,10 @@ SyncBoard 2.0 is a monorepo built with **Turborepo** for efficient development a
 ```
 syncBoard2.0/
 ├── apps/
-│   ├── backend/          # Express.js REST API server
-│   ├── frontend/         # TanStack Start React application
-│   └── ws/               # WebSocket server for real-time sync
+│   ├── backend/          # Express.js REST API + WebSocket server
+│   └── frontend/         # TanStack Start React application
 ├── packages/
-│   ├── db/               # Prisma database client & schema
-│   ├── ui/               # Shared React UI components
-│   ├── eslint-config/    # Shared ESLint configuration
-│   └── typescript-config/ # Shared TypeScript configuration
+│   └── db/               # Prisma database client & schema
 └── turbo.json            # Turborepo configuration
 ```
 
@@ -93,11 +89,16 @@ syncBoard2.0/
    # Backend
    PORT=3000
 
-   # WebSocket
-   WS_PORT=8080
-
    # Frontend URL (for CORS)
    FRONTEND_URL="http://localhost:5173"
+
+   # Google OAuth (Optional - for Google sign-in)
+   GOOGLE_CLIENT_ID="your-google-client-id"
+   GOOGLE_CLIENT_SECRET="your-google-client-secret"
+   GOOGLE_REDIRECT_URI="http://localhost:3000/api/v1/auth/google/callback"
+
+   # Frontend Environment Variables
+   VITE_API_URL="http://localhost:3000"
 
    # AI Features (Optional - for AI-powered features)
    VITE_OPENAI_API_KEY="sk-your-openai-api-key-here"
@@ -121,15 +122,11 @@ syncBoard2.0/
 
    Or start individual services:
    ```bash
-   # Terminal 1 - Backend
+   # Terminal 1 - Backend (includes WebSocket)
    cd apps/backend
    bun run dev
 
-   # Terminal 2 - WebSocket
-   cd apps/ws
-   bun run dev
-
-   # Terminal 3 - Frontend
+   # Terminal 2 - Frontend
    cd apps/frontend
    bun run dev
    ```
@@ -138,7 +135,7 @@ syncBoard2.0/
 
    - Frontend: http://localhost:5173
    - Backend API: http://localhost:3000
-   - WebSocket: ws://localhost:8080
+   - WebSocket: ws://localhost:3000/ws
 
 ## 📖 Usage
 
@@ -192,14 +189,11 @@ Available AI features:
 ### Running Specific Services
 
 ```bash
-# Backend only
+# Backend only (includes WebSocket)
 turbo dev --filter=backend
 
 # Frontend only
 turbo dev --filter=frontend
-
-# WebSocket only
-turbo dev --filter=ws
 ```
 
 ### Database Management
@@ -222,46 +216,53 @@ npx prisma migrate reset
 ### API Endpoints
 
 #### Authentication
-- `POST /api/auth/register` - Register new user
-- `POST /api/auth/login` - Login user
-- `GET /api/auth/me` - Get current user
+- `POST /api/v1/signup` - Register new user
+- `POST /api/v1/signin` - Login user
+- `GET /api/v1/user/me` - Get current user
+- `GET /api/v1/auth/google` - Initiate Google OAuth
+- `GET /api/v1/auth/google/callback` - Google OAuth callback
 
 #### Organizations
-- `GET /api/organization` - List user's organizations
-- `POST /api/organization` - Create organization
-- `POST /api/organization/join` - Join organization with invite code
+- `GET /api/v1/organization` - List user's organizations
+- `POST /api/v1/organization/create` - Create organization
+- `PUT /api/v1/organization/:orgId` - Update organization
+- `DELETE /api/v1/organization/:orgId` - Delete organization
 
 #### Boards
-- `GET /api/board/:orgId` - List boards in organization
-- `POST /api/board` - Create board
-- `GET /api/board/detail/:boardId` - Get board details
-- `PUT /api/board/:boardId` - Update board
-- `DELETE /api/board/:boardId` - Delete board
+- `GET /api/v1/boards?orgId=:orgId` - List boards in organization
+- `POST /api/v1/boards` - Create board
+- `GET /api/v1/boards/:boardId` - Get board details
+- `PUT /api/v1/boards/:boardId` - Update board
+- `DELETE /api/v1/boards/:boardId` - Delete board
 
 #### Sections
-- `POST /api/section` - Create section
-- `PUT /api/section/:sectionId` - Update section
-- `DELETE /api/section/:sectionId` - Delete section
+- `POST /api/v1/section` - Create section
+- `PUT /api/v1/section/:sectionId` - Update section
+- `DELETE /api/v1/section/:sectionId` - Delete section
 
 #### Issues
-- `POST /api/issue/:sectionId` - Create issue
-- `PUT /api/issue/move` - Move issue between sections
-- `PUT /api/issue/:issueId` - Update issue
-- `DELETE /api/issue/:issueId` - Delete issue
+- `POST /api/v1/issue/:sectionId` - Create issue
+- `PUT /api/v1/issue/move/:issueId/:sectionId` - Move issue between sections
+- `PUT /api/v1/issue/:issueId` - Update issue
+- `DELETE /api/v1/issue/:issueId` - Delete issue
 
 #### Comments
-- `POST /api/comment/:issueId` - Add comment
-- `GET /api/comment/:issueId` - Get issue comments
+- `POST /api/v1/comment/:issueId` - Add comment
+- `GET /api/v1/comment/:issueId` - Get issue comments
+- `PUT /api/v1/comment/:commentId` - Update comment
+- `DELETE /api/v1/comment/:commentId` - Delete comment
 
 ### WebSocket Events
 
+**WebSocket Endpoint:** `ws://your-domain.com/ws?token=YOUR_JWT_TOKEN`
+
 #### Client → Server
-- `join` - Join a board room
-- `issue_moved` - Notify when issue is moved
+- `join` - Join a board room (with `boardId`)
+- `issue_moved` - Notify when issue is moved (with `issueId`, `sectionId`)
 - `board_changed` - Notify when board structure changes
 
 #### Server → Client
-- `initial_state` - Send current online users
+- `initial_state` - Send current online users on the board
 - `join` - User joined the board
 - `leave` - User left the board
 - `issue_moved` - Issue moved by another user
@@ -288,11 +289,25 @@ bun test
 Make sure to set these in your production environment:
 
 ```env
+# Database
 DATABASE_URL="postgresql://..."
+
+# JWT Secret (generate a strong random string)
 JWT_SECRET="production-secret-key"
+
+# Backend
 PORT=3000
-WS_PORT=8080
-FRONTEND_URL="https://your-domain.com"
+
+# Frontend URL (for CORS)
+FRONTEND_URL="https://your-frontend-domain.com"
+
+# Google OAuth (if enabled)
+GOOGLE_CLIENT_ID="your-google-client-id"
+GOOGLE_CLIENT_SECRET="your-google-client-secret"
+GOOGLE_REDIRECT_URI="https://your-backend-domain.com/api/v1/auth/google/callback"
+
+# Frontend Environment Variables
+VITE_API_URL="https://your-backend-domain.com"
 ```
 
 ### Deployment Steps
@@ -308,27 +323,39 @@ FRONTEND_URL="https://your-domain.com"
    npx prisma migrate deploy
    ```
 
-3. **Start services**
+3. **Start the backend server (includes WebSocket)**
    ```bash
-   # Backend
    cd apps/backend
    bun run start
-
-   # WebSocket
-   cd apps/ws
-   bun run start
-
-   # Frontend (serve built files)
-   cd apps/frontend
-   bun run preview
    ```
+
+4. **Deploy the frontend** (see hosting options below)
 
 ### Recommended Hosting
 
 - **Frontend**: Vercel, Netlify, or Cloudflare Pages
-- **Backend**: Railway, Render, or Fly.io
+- **Backend + WebSocket**: Railway, Render, or Fly.io (supports WebSockets)
 - **Database**: Neon, Supabase, or Railway Postgres
-- **WebSocket**: Same as backend (needs persistent connection)
+
+### Vercel Deployment (Frontend)
+
+1. Connect your repository to Vercel
+2. Set root directory to `apps/frontend`
+3. Add environment variables:
+   - `VITE_API_URL`: Your deployed backend URL
+   - `VITE_OPENAI_API_KEY`: (optional) For AI features
+4. Deploy
+
+### Render Deployment (Backend + WebSocket)
+
+1. Create a new Web Service on Render
+2. Connect your repository
+3. Set root directory to `apps/backend`
+4. Add environment variables (see above)
+5. Set start command: `bun run start`
+6. Deploy
+
+**Note:** Render supports WebSockets natively. No additional configuration needed.
 
 ## 🤝 Contributing
 
