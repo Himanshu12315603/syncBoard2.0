@@ -1,11 +1,11 @@
-// export const API_URL = import.meta.env.VITE_API_URL;
+export const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000";
 
-export const API_URL = import.meta.env.VITE_API_URL || "https://syncboard2-0.onrender.com";
-
-export const WS_URL = import.meta.env.VITE_WS_URL || "wss://syncboard2-0.onrender.com";
-
-console.log("API URL:", API_URL);
-console.log("WS URL:", WS_URL);
+// Derive WebSocket URL from API URL for consistency
+const wsProtocol = API_URL.startsWith("https") ? "wss" : "ws";
+const wsUrl = new URL(API_URL);
+wsUrl.protocol = wsProtocol;
+wsUrl.pathname = "/ws";
+export const WS_URL = import.meta.env.VITE_WS_URL || wsUrl.toString();
 
 const TOKEN_KEY = "syncboard_token";
 
