@@ -1,7 +1,7 @@
 import express from "express";
 import cors from "cors";
 import { createServer } from "http";
-import { WebSocketServer, WebSocket } from "ws";
+import { WebSocketServer, WebSocket, type RawData } from "ws";
 import jwt from "jsonwebtoken";
 import authRouter from "./src/authentication";
 import boardRouter from "./src/board";
@@ -22,14 +22,19 @@ const app = express();
 const allowedOrigins = [
   "http://localhost:5173",
   "http://127.0.0.1:5173",
-  ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL] : []),
+  "https://syncboard2.vercel.app",
+  ...(process.env.FRONTEND_URL
+    ? process.env.FRONTEND_URL.split(",").map((origin) =>
+        origin.trim().replace(/\/$/, ""),
+      )
+    : []),
 ];
 app.use(
   cors({
     origin: (origin, callback) => {
       if (
         !origin ||
-        allowedOrigins.includes(origin) ||
+        allowedOrigins.includes(origin.replace(/\/$/, "")) ||
         /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
       ) {
         callback(null, true);
@@ -77,11 +82,12 @@ const boards: Record<string, ConnectedUser[]> = {};
 const joinedRooms = new Map<WebSocket, string>();
 
 wss.on("connection", async (socket, req) => {
+  socket.on("error", (error) => console.error("WebSocket error:", error));
   const url = new URL(req.url || "", `http://${req.headers.host}`);
   const token = url.searchParams.get("token");
 
   if (!token) {
-    socket.close();
+    socket.close(1008, "Authentication required");
     return;
   }
 
@@ -90,25 +96,61 @@ wss.on("connection", async (socket, req) => {
   try {
     payload = jwt.verify(token, JWT_SECRET) as { id: string; email: string };
   } catch {
-    socket.close();
+    socket.close(1008, "Invalid token");
     return;
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: payload.id },
+  // A client can send "join" as soon as the upgrade completes. Keep those
+  // messages while the user lookup runs so a slow database cannot drop them.
+  const pendingMessages: RawData[] = [];
+  let messageHandler: ((data: RawData) => Promise<void>) | null = null;
+  let messageQueue: Promise<void> = Promise.resolve();
+  const enqueueMessage = (data: RawData) => {
+    messageQueue = messageQueue.then(async () => {
+      await messageHandler?.(data);
+    });
+  };
+  socket.on("message", (data) => {
+    if (messageHandler) {
+      enqueueMessage(data);
+    } else if (pendingMessages.length < 20) {
+      pendingMessages.push(data);
+    } else {
+      socket.close(1008, "Too many pending messages");
+    }
   });
 
-  if (!user) {
-    socket.close();
+  let user;
+  try {
+    user = await prisma.user.findUnique({ where: { id: payload.id } });
+  } catch (error) {
+    console.error("WebSocket user lookup failed:", error);
+    socket.close(1011, "Server unavailable");
     return;
   }
 
-  socket.on("message", async (data) => {
+  if (!user) {
+    socket.close(1008, "User not found");
+    return;
+  }
+  if (socket.readyState !== WebSocket.OPEN) return;
+
+  messageHandler = async (data) => {
     try {
       const parsedData = JSON.parse(data.toString());
 
+      if (parsedData.type === "ping") {
+        if (socket.readyState === WebSocket.OPEN)
+          socket.send(JSON.stringify({ type: "pong" }));
+        return;
+      }
+
       if (parsedData.type === "join") {
         const boardId = parsedData.boardId;
+        if (typeof boardId !== "string" || !boardId) {
+          socket.close(1008, "Invalid board");
+          return;
+        }
 
         // Verify user has access to this board
         const board = await prisma.boards.findFirst({
@@ -125,20 +167,29 @@ wss.on("connection", async (socket, req) => {
         });
 
         if (!board) {
-          socket.close();
+          socket.close(1008, "Board access denied");
           return;
         }
 
+        // A repeated join from the same socket should not duplicate presence.
+        if (joinedRooms.get(socket) === boardId) return;
+
         // Leave previous board if different
         const previousBoardId = joinedRooms.get(socket);
-        if (previousBoardId && previousBoardId !== boardId && boards[previousBoardId]) {
+        if (
+          previousBoardId &&
+          previousBoardId !== boardId &&
+          boards[previousBoardId]
+        ) {
           boards[previousBoardId] = boards[previousBoardId].filter(
-            (member) => member.socket !== socket
+            (member) => member.socket !== socket,
           );
 
           boards[previousBoardId].forEach((member) => {
             if (member.socket.readyState === WebSocket.OPEN) {
-              member.socket.send(JSON.stringify({ type: "leave", id: payload.id }));
+              member.socket.send(
+                JSON.stringify({ type: "leave", id: payload.id }),
+              );
             }
           });
 
@@ -162,7 +213,7 @@ wss.on("connection", async (socket, req) => {
                 id: payload.id,
                 email: user.email,
                 profile: user.profilePhoto,
-              })
+              }),
             );
           }
         });
@@ -177,6 +228,7 @@ wss.on("connection", async (socket, req) => {
 
         // Send initial state to new member
         if (socket.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({ type: "joined", boardId }));
           socket.send(
             JSON.stringify({
               type: "initial_state",
@@ -187,7 +239,7 @@ wss.on("connection", async (socket, req) => {
                   email: u.email,
                   profile: u.profile,
                 })),
-            })
+            }),
           );
         }
       } else if (parsedData.type === "issue_moved") {
@@ -203,7 +255,7 @@ wss.on("connection", async (socket, req) => {
                   type: "issue_moved",
                   issueId: parsedData.issueId,
                   sectionId: parsedData.sectionId,
-                })
+                }),
               );
             }
           });
@@ -221,16 +273,24 @@ wss.on("connection", async (socket, req) => {
       }
     } catch (error) {
       console.error("Failed to handle WebSocket message:", error);
+      if (socket.readyState === WebSocket.OPEN)
+        socket.close(1011, "Board sync unavailable");
     }
-  });
+  };
+
+  for (const data of pendingMessages) enqueueMessage(data);
+  pendingMessages.length = 0;
 
   socket.on("close", () => {
     const joinedRoom = joinedRooms.get(socket);
+    joinedRooms.delete(socket);
     if (!joinedRoom || !boards[joinedRoom]) return;
 
     const leaving = boards[joinedRoom].find((user) => user.socket === socket);
 
-    boards[joinedRoom] = boards[joinedRoom].filter((user) => user.socket !== socket);
+    boards[joinedRoom] = boards[joinedRoom].filter(
+      (user) => user.socket !== socket,
+    );
 
     if (leaving) {
       boards[joinedRoom].forEach((member) => {
@@ -243,8 +303,6 @@ wss.on("connection", async (socket, req) => {
     if (boards[joinedRoom].length === 0) {
       delete boards[joinedRoom];
     }
-
-    joinedRooms.delete(socket);
   });
 });
 

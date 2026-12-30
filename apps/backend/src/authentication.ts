@@ -11,6 +11,53 @@ if (!JWT_SECRET) {
 }
 
 const router = express.Router();
+const productionFrontendUrl = "https://syncboard2.vercel.app";
+const frontendUrl = (() => {
+  const configured = process.env.FRONTEND_URL?.split(",")[0]?.trim();
+  return configured && !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(configured)
+    ? configured
+    : productionFrontendUrl;
+})();
+
+router.post("/api/v1/guest", async (_req: Request, res: Response) => {
+  // Create a guest only on request so a visit to the public page creates no database rows.
+  const email = `guest-${crypto.randomUUID()}@syncboard.invalid`;
+  const user = await prisma.user.create({
+    data: {
+      email,
+      description: "Guest workspace",
+      membership: {
+        create: {
+          role: "admin",
+          organization: {
+            create: {
+              name: "My workspace",
+              description: "Your space to plan and make progress",
+              board: {
+                create: {
+                  title: "My board",
+                  section: {
+                    create: [
+                      { title: "To Do" },
+                      { title: "In Progress" },
+                      { title: "In Review" },
+                      { title: "Done" },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, {
+    expiresIn: "90d",
+  });
+  return res.status(201).json({ success: true, data: token });
+});
 
 router.post("/api/v1/signup", async (req: Request, res: Response) => {
   const { success, data } = SignupSchema.safeParse(req.body);
@@ -38,7 +85,9 @@ router.post("/api/v1/signup", async (req: Request, res: Response) => {
     data: {
       email: data.email,
       password: hash,
-      profilePhoto: data.profile || `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(data.email)}`,
+      profilePhoto:
+        data.profile ||
+        `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(data.email)}`,
       description: data.description || "Team member",
     },
   });
@@ -108,68 +157,95 @@ router.post("/api/v1/signin", async (req: Request, res: Response) => {
   });
 });
 
-router.get(
-  "/api/v1/auth/google", 
-  (req: Request, res: Response) => {
-    const  state = crypto.randomUUID();
-    const params = new URLSearchParams ({
-      client_id: process.env.GOOGLE_CLIENT_ID!,
-      redirect_uri: process.env.GOOGLE_REDIRECT_URI!,
-      response_type: "code",
-      scope: "openid email profile",
-      state,
-    });
-  res.cookie("oauth_state", state , {httpOnly: true, maxAge: 5 * 60 * 1000});
+router.get("/api/v1/auth/google", (req: Request, res: Response) => {
+  if (
+    !process.env.GOOGLE_CLIENT_ID ||
+    !process.env.GOOGLE_CLIENT_SECRET ||
+    !process.env.GOOGLE_REDIRECT_URI
+  ) {
+    return res
+      .status(503)
+      .json({ success: false, error: "GOOGLE_AUTH_NOT_CONFIGURED" });
+  }
+  const state = crypto.randomUUID();
+  const params = new URLSearchParams({
+    client_id: process.env.GOOGLE_CLIENT_ID!,
+    redirect_uri: process.env.GOOGLE_REDIRECT_URI!,
+    response_type: "code",
+    scope: "openid email profile",
+    state,
+  });
+  res.cookie("oauth_state", state, {
+    httpOnly: true,
+    secure: process.env.GOOGLE_REDIRECT_URI.startsWith("https://"),
+    sameSite: "lax",
+    path: "/api/v1/auth/google",
+    maxAge: 5 * 60 * 1000,
+  });
 
   res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
-
 });
 
 router.get(
   "/api/v1/auth/google/callback",
   async (req: Request, res: Response) => {
     const cookies = Object.fromEntries(
-      (req.headers.cookie ?? "").split("; ").map((c)=> c.split("=")),
+      (req.headers.cookie ?? "")
+        .split(";")
+        .map((cookie) => cookie.trim().split("=")),
     );
 
-    if(req.query.state !== cookies.oauth_state){
+    res.clearCookie("oauth_state", { path: "/api/v1/auth/google" });
+    if (
+      !cookies.oauth_state ||
+      typeof req.query.state !== "string" ||
+      req.query.state !== cookies.oauth_state ||
+      typeof req.query.code !== "string"
+    ) {
       return res.status(403).json({
-        success:false,
-        error:"UNAUTHORIZED"
-      })
+        success: false,
+        error: "UNAUTHORIZED",
+      });
     }
 
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-      method:"POST",
+      method: "POST",
       body: new URLSearchParams({
         client_id: process.env.GOOGLE_CLIENT_ID!,
         client_secret: process.env.GOOGLE_CLIENT_SECRET!,
         code: req.query.code as string,
         redirect_uri: process.env.GOOGLE_REDIRECT_URI!,
         grant_type: "authorization_code",
-      })
+      }),
     });
 
-    const tokenData = (await tokenRes.json()) as { access_token: string };
+    const tokenData = (await tokenRes.json()) as { access_token?: string };
+    if (!tokenRes.ok || !tokenData.access_token) {
+      return res
+        .status(502)
+        .json({ success: false, error: "GOOGLE_TOKEN_EXCHANGE_FAILED" });
+    }
 
-
-    const profileRes = await fetch ("https://www.googleapis.com/oauth2/v3/userinfo",{
-      headers: {
-        Authorization: `Bearer ${tokenData.access_token}`,
+    const profileRes = await fetch(
+      "https://www.googleapis.com/oauth2/v3/userinfo",
+      {
+        headers: {
+          Authorization: `Bearer ${tokenData.access_token}`,
+        },
       },
-    });
+    );
 
-    const profile = await profileRes.json() as {
-      email:string;
+    const profile = (await profileRes.json()) as {
+      email: string;
       email_verified: boolean;
       name: string;
       picture: string;
     };
 
-    if (!profile.email_verified){
+    if (!profileRes.ok || !profile.email || !profile.email_verified) {
       return res.status(403).json({
-        success:false,
-        error: "EMAIL_NOT_VERIFIED"
+        success: false,
+        error: "EMAIL_NOT_VERIFIED",
       });
     }
     let user = await prisma.user.findUnique({
@@ -203,11 +279,12 @@ router.get(
 
     // send the browser back into the SPA with the token, instead of dead-ending
     // on a raw JSON response at this backend URL
-    return res.redirect(`${process.env.FRONTEND_URL}/oauth-callback?token=${token}`);
-
+    const callbackUrl = new URL("/oauth-callback", frontendUrl);
+    // A fragment is handled by the SPA but is never sent to the frontend server.
+    callbackUrl.hash = new URLSearchParams({ token }).toString();
+    return res.redirect(callbackUrl.toString());
   },
 );
-
 
 router.get(
   "/api/v1/user/me",
