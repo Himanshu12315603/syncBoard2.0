@@ -74,12 +74,46 @@ interface OnlineUser {
   profile: string | null;
 }
 
+type UserActivity =
+  | { type: "board" }
+  | { type: "creating_issue" }
+  | { type: "viewing_issue"; issueId: string; issueTitle: string };
+
 interface ConnectedUser extends OnlineUser {
   socket: WebSocket;
+  boardId: string;
+  boardTitle: string;
+  orgId: string;
+  activity: UserActivity;
 }
 
 const boards: Record<string, ConnectedUser[]> = {};
 const joinedRooms = new Map<WebSocket, string>();
+const connectedUsers = () => Object.values(boards).flat();
+const presenceUser = (member: ConnectedUser) => ({
+  id: member.id,
+  email: member.email,
+  profile: member.profile,
+  boardId: member.boardId,
+  boardTitle: member.boardTitle,
+  activity: member.activity,
+});
+const broadcastPresence = (
+  orgId: string,
+  message: unknown,
+  except?: WebSocket,
+) => {
+  const payload = JSON.stringify(message);
+  connectedUsers().forEach((member) => {
+    if (
+      member.orgId === orgId &&
+      member.socket !== except &&
+      member.socket.readyState === WebSocket.OPEN
+    ) {
+      member.socket.send(payload);
+    }
+  });
+};
 
 wss.on("connection", async (socket, req) => {
   socket.on("error", (error) => console.error("WebSocket error:", error));
@@ -181,6 +215,9 @@ wss.on("connection", async (socket, req) => {
           previousBoardId !== boardId &&
           boards[previousBoardId]
         ) {
+          const previousMember = boards[previousBoardId].find(
+            (member) => member.socket === socket,
+          );
           boards[previousBoardId] = boards[previousBoardId].filter(
             (member) => member.socket !== socket,
           );
@@ -195,6 +232,13 @@ wss.on("connection", async (socket, req) => {
 
           if (boards[previousBoardId].length === 0) {
             delete boards[previousBoardId];
+          }
+          if (previousMember && previousMember.orgId !== board.orgId) {
+            broadcastPresence(
+              previousMember.orgId,
+              { type: "presence_leave", id: payload.id },
+              socket,
+            );
           }
         }
 
@@ -219,12 +263,23 @@ wss.on("connection", async (socket, req) => {
         });
 
         // Add new member
-        boards[boardId].push({
+        const connectedUser: ConnectedUser = {
           id: payload.id,
           email: user.email,
           profile: user.profilePhoto,
           socket,
-        });
+          boardId,
+          boardTitle: board.title,
+          orgId: board.orgId,
+          activity: { type: "board" },
+        };
+        boards[boardId].push(connectedUser);
+
+        broadcastPresence(
+          board.orgId,
+          { type: "presence_join", user: presenceUser(connectedUser) },
+          socket,
+        );
 
         // Send initial state to new member
         if (socket.readyState === WebSocket.OPEN) {
@@ -232,16 +287,51 @@ wss.on("connection", async (socket, req) => {
           socket.send(
             JSON.stringify({
               type: "initial_state",
-              users: boards[boardId]
-                .filter((u) => u.id !== payload.id)
-                .map((u) => ({
-                  id: u.id,
-                  email: u.email,
-                  profile: u.profile,
-                })),
+              users: Array.from(
+                new Map(
+                  connectedUsers()
+                    .filter(
+                      (member) =>
+                        member.orgId === board.orgId &&
+                        member.id !== payload.id &&
+                        member.socket.readyState === WebSocket.OPEN,
+                    )
+                    .map((member) => [member.id, presenceUser(member)]),
+                ).values(),
+              ),
             }),
           );
         }
+      } else if (parsedData.type === "activity") {
+        const boardId = joinedRooms.get(socket);
+        const member =
+          boardId && boards[boardId]?.find((item) => item.socket === socket);
+        if (!member) return;
+
+        let activity: UserActivity = { type: "board" };
+        if (parsedData.state === "creating_issue") {
+          activity = { type: "creating_issue" };
+        } else if (
+          parsedData.state === "viewing_issue" &&
+          typeof parsedData.issueId === "string"
+        ) {
+          const issue = await prisma.issue.findFirst({
+            where: { id: parsedData.issueId, boardId: member.boardId },
+            select: { id: true, title: true },
+          });
+          if (issue)
+            activity = {
+              type: "viewing_issue",
+              issueId: issue.id,
+              issueTitle: issue.title,
+            };
+        }
+        member.activity = activity;
+        broadcastPresence(
+          member.orgId,
+          { type: "presence_activity", user: presenceUser(member) },
+          socket,
+        );
       } else if (parsedData.type === "issue_moved") {
         const boardId = joinedRooms.get(socket);
         if (!boardId || !boards[boardId]) return;
@@ -298,6 +388,16 @@ wss.on("connection", async (socket, req) => {
           member.socket.send(JSON.stringify({ type: "leave", id: leaving.id }));
         }
       });
+      const remainingSession = connectedUsers().find(
+        (member) => member.orgId === leaving.orgId && member.id === leaving.id,
+      );
+      broadcastPresence(
+        leaving.orgId,
+        remainingSession
+          ? { type: "presence_join", user: presenceUser(remainingSession) }
+          : { type: "presence_leave", id: leaving.id },
+        socket,
+      );
     }
 
     if (boards[joinedRoom].length === 0) {
