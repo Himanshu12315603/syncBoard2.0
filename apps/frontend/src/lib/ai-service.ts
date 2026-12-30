@@ -30,12 +30,12 @@ class AIService {
   constructor(config: AIConfig = {}) {
     this.config = {
       provider: config.provider || "openai",
-      apiKey: config.apiKey || import.meta.env.VITE_OPENAI_API_KEY,
+      apiKey: config.apiKey || import.meta.env["VITE_OPENAI_API_KEY"],
       model: config.model || "gpt-4o-mini",
     };
   }
 
-  private async callOpenAI(messages: Array<{ role: string; content: string }>) {
+  private async callOpenAI(messages: Array<{ role: string; content: string }>): Promise<string> {
     if (!this.config.apiKey) {
       throw new Error(
         "OpenAI API key not configured. Please set VITE_OPENAI_API_KEY environment variable.",
@@ -62,7 +62,7 @@ class AIService {
     }
 
     const data = await response.json();
-    return data.choices[0]?.message?.content || "";
+    return String(data.choices?.[0]?.message?.content || "");
   }
 
   /**

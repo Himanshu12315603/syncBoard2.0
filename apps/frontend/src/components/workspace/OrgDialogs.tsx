@@ -1,3 +1,4 @@
+import { getErrorMessage } from "@/lib/error-message";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, X } from "lucide-react";
@@ -44,8 +45,8 @@ export function CreateOrgDialog({
       setDescription("");
       onCreated(org.id);
       onOpenChange(false);
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to create workspace");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to create workspace"));
     } finally {
       setLoading(false);
     }
@@ -129,8 +130,8 @@ export function JoinOrgDialog({
       setInviteCode("");
       onJoined();
       onOpenChange(false);
-    } catch (err: any) {
-      toast.error(err?.message?.replace(/_/g, " ") || "Failed to accept invitation");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to accept invitation"));
     } finally {
       setLoading(false);
     }
@@ -141,8 +142,8 @@ export function JoinOrgDialog({
       await api.rejectInvitation(id);
       await refetch();
       toast.success("Invitation declined");
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to decline");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to decline"));
     }
   };
 
@@ -261,13 +262,13 @@ export function ProfileDialog({
     try {
       await api.updateMe({
         description: description.trim(),
-        profile: profile.trim() || undefined,
+        ...(profile.trim() ? { profile: profile.trim() } : {}),
       });
       await queryClient.invalidateQueries({ queryKey: ["me"] });
       toast.success("Profile updated");
       onOpenChange(false);
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to update profile");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to update profile"));
     } finally {
       setSaving(false);
     }

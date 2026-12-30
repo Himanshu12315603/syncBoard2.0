@@ -1,8 +1,8 @@
+import { getErrorMessage } from "@/lib/error-message";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowDown,
   ArrowLeft,
   ArrowRight,
   Building2,
@@ -10,7 +10,6 @@ import {
   ChevronDown,
   Columns3,
   FolderPlus,
-  Layers,
   Lightbulb,
   Loader2,
   LogOut,
@@ -19,6 +18,7 @@ import {
   PanelsTopLeft,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Trash2,
@@ -62,6 +62,8 @@ import { CreateOrgDialog, JoinOrgDialog, ProfileDialog } from "@/components/work
 import { AIAssistantButton } from "@/components/workspace/AIAssistantButton";
 import { SmartTaskSuggestions } from "@/components/workspace/SmartTaskSuggestions";
 import { Confetti } from "@/components/workspace/Confetti";
+import { GuestWorkspace } from "@/components/workspace/GuestWorkspace";
+import { LINKEDIN_URL } from "@/lib/site";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -79,7 +81,6 @@ export const Route = createFileRoute("/")({
 const BOARD_TONES = ["lime", "cyan", "amber"] as const;
 
 function WorkspacePage() {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -87,6 +88,9 @@ function WorkspacePage() {
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [viewMode, setViewMode] = useState<"board" | "list">("board");
+  const [taskFilter, setTaskFilter] = useState<"all" | "active" | "done">("all");
+  const [sortMode, setSortMode] = useState<"board" | "az">("board");
   const [draggedIssueId, setDraggedIssueId] = useState<string | null>(null);
   const [dragOverSectionId, setDragOverSectionId] = useState<string | null>(null);
 
@@ -114,22 +118,18 @@ function WorkspacePage() {
   const [newIssueDesc, setNewIssueDesc] = useState("");
   const [newIssueSectionId, setNewIssueSectionId] = useState("");
   const [creatingIssue, setCreatingIssue] = useState(false);
+  const [quickTaskTitle, setQuickTaskTitle] = useState("");
+  const [quickAdding, setQuickAdding] = useState(false);
 
   const [selectedIssue, setSelectedIssue] = useState<IssueItem | null>(null);
 
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [confettiTrigger, setConfettiTrigger] = useState(false);
 
-  // Check token on client mount
+  // A visitor can use a local board immediately; an account enables collaboration.
   useEffect(() => {
-    const token = getToken();
-    if (!token) {
-      navigate({ to: "/login" });
-      setHasToken(false);
-    } else {
-      setHasToken(true);
-    }
-  }, [navigate]);
+    setHasToken(!!getToken());
+  }, []);
 
   // Keyboard shortcut '/' for search
   useEffect(() => {
@@ -160,9 +160,10 @@ function WorkspacePage() {
   useEffect(() => {
     if (meError instanceof ApiError && meError.status === 401) {
       clearToken();
-      navigate({ to: "/login" });
+      queryClient.clear();
+      setHasToken(false);
     }
-  }, [meError, navigate]);
+  }, [meError, queryClient]);
 
   const { data: orgsData, isLoading: orgsLoading } = useQuery({
     queryKey: ["organizations"],
@@ -170,7 +171,7 @@ function WorkspacePage() {
     enabled: !!me,
   });
 
-  const memberships = orgsData?.membership ?? [];
+  const memberships = useMemo(() => orgsData?.membership ?? [], [orgsData]);
 
   // Auto-select first org if none selected
   useEffect(() => {
@@ -195,7 +196,7 @@ function WorkspacePage() {
     enabled: !!activeOrgId,
   });
 
-  const boards = boardsData?.board ?? [];
+  const boards = useMemo(() => boardsData?.board ?? [], [boardsData]);
 
   // Auto-select first board when org changes
   useEffect(() => {
@@ -233,24 +234,74 @@ function WorkspacePage() {
     }
   }, [activeBoardId, queryClient]);
 
-  const { isConnected, onlineUsers, sendIssueMoved, sendBoardChanged } = useBoardWebSocket({
+  const {
+    isConnected,
+    connectionStatus,
+    connectionMessage,
+    retryConnection,
+    onlineUsers,
+    sendIssueMoved,
+    sendBoardChanged,
+  } = useBoardWebSocket({
     boardId: activeBoardId,
     onIssueMoved: handleWsIssueMoved,
     onBoardChanged: handleWsBoardChanged,
   });
 
-  const sections = boardDetail?.section ?? [];
+  useEffect(() => {
+    if (!activeBoardId || isConnected) return;
+    const timer = setInterval(() => {
+      void queryClient.invalidateQueries({ queryKey: ["board", activeBoardId] });
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [activeBoardId, isConnected, queryClient]);
+
+  const sections = useMemo(() => boardDetail?.section ?? [], [boardDetail]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key.toLowerCase() !== "n" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        !activeBoardId ||
+        !sections[0]
+      )
+        return;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes((event.target as HTMLElement)?.tagName || ""))
+        return;
+      event.preventDefault();
+      setNewIssueSectionId(sections[0].id);
+      setNewIssueTitle("");
+      setNewIssueDesc("");
+      setCreateIssueOpen(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeBoardId, sections]);
 
   const filteredSections = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return sections;
     return sections.map((sec) => ({
       ...sec,
-      issue: sec.issue.filter(
-        (iss) => iss.title.toLowerCase().includes(q) || iss.description.toLowerCase().includes(q),
-      ),
+      issue: sec.issue
+        .filter((iss) => {
+          const matchesSearch =
+            !q || iss.title.toLowerCase().includes(q) || iss.description.toLowerCase().includes(q);
+          const isDone = sec.title.toLowerCase().includes("done");
+          return (
+            matchesSearch && (taskFilter === "all" || (taskFilter === "done" ? isDone : !isDone))
+          );
+        })
+        .sort((a, b) => (sortMode === "az" ? a.title.localeCompare(b.title) : 0)),
     }));
-  }, [sections, search]);
+  }, [sections, search, taskFilter, sortMode]);
+
+  const visibleIssueCount = filteredSections.reduce(
+    (count, section) => count + section.issue.length,
+    0,
+  );
 
   const totalIssues = useMemo(
     () => sections.reduce((acc, s) => acc + s.issue.length, 0),
@@ -258,18 +309,46 @@ function WorkspacePage() {
   );
 
   const stats = useMemo(() => {
-    const todoCount = sections.find((s) => s.title.toLowerCase().includes("to do"))?.issue.length ?? 0;
-    const inProgressCount = sections.find((s) => s.title.toLowerCase().includes("progress"))?.issue.length ?? 0;
-    const doneCount = sections.find((s) => s.title.toLowerCase().includes("done"))?.issue.length ?? 0;
+    const doneCount = sections
+      .filter((section) => /done|complete/i.test(section.title))
+      .reduce((count, section) => count + section.issue.length, 0);
+    const inProgressCount = sections
+      .filter(
+        (section) =>
+          /progress|review|doing/i.test(section.title) && !/done|complete/i.test(section.title),
+      )
+      .reduce((count, section) => count + section.issue.length, 0);
+    const todoCount = totalIssues - inProgressCount - doneCount;
     const completionRate = totalIssues > 0 ? Math.round((doneCount / totalIssues) * 100) : 0;
     return { todoCount, inProgressCount, doneCount, completionRate };
   }, [sections, totalIssues]);
+
+  const quickTaskSection = useMemo(
+    () =>
+      sections.find((section) => /to do|backlog|planned/i.test(section.title)) ??
+      sections.find((section) => !/done|complete/i.test(section.title)) ??
+      sections[0],
+    [sections],
+  );
+
+  const focusTasks = useMemo(() => {
+    const active = sections.filter(
+      (section) =>
+        /progress|review|doing/i.test(section.title) && !/done|complete/i.test(section.title),
+    );
+    const waiting = sections.filter(
+      (section) => !/progress|review|doing|done|complete/i.test(section.title),
+    );
+    return [...active, ...waiting]
+      .flatMap((section) => section.issue.map((issue) => ({ issue, section })))
+      .slice(0, 3);
+  }, [sections]);
 
   // Handlers
   const handleSignOut = () => {
     clearToken();
     queryClient.clear();
-    navigate({ to: "/login" });
+    setHasToken(false);
   };
 
   const handleCreateBoard = async (e: FormEvent) => {
@@ -293,8 +372,8 @@ function WorkspacePage() {
       setNewBoardTitle("");
       setCreateBoardOpen(false);
       toast.success(`Board "${board.title}" created`);
-    } catch (err: any) {
-      toast.error(err?.message?.replace(/_/g, " ") || "Failed to create board");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to create board"));
     } finally {
       setCreatingBoard(false);
     }
@@ -310,8 +389,8 @@ function WorkspacePage() {
       sendBoardChanged();
       setRenameBoardOpen(false);
       toast.success("Board renamed");
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to rename board");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to rename board"));
     }
   };
 
@@ -322,8 +401,8 @@ function WorkspacePage() {
       await queryClient.invalidateQueries({ queryKey: ["boards", activeOrgId] });
       setActiveBoardId(null);
       toast.success("Board deleted");
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to delete board");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to delete board"));
     }
   };
 
@@ -340,8 +419,8 @@ function WorkspacePage() {
       await refetchBoard();
       sendBoardChanged();
       toast.success("Column added");
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to add column");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to add column"));
     }
   };
 
@@ -356,8 +435,8 @@ function WorkspacePage() {
       await refetchBoard();
       sendBoardChanged();
       toast.success("Column renamed");
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to rename column");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to rename column"));
     }
   };
 
@@ -367,8 +446,8 @@ function WorkspacePage() {
       await refetchBoard();
       sendBoardChanged();
       toast.success("Column deleted");
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to delete column");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to delete column"));
     }
   };
 
@@ -401,10 +480,28 @@ function WorkspacePage() {
       await refetchBoard();
       sendBoardChanged();
       toast.success("Task added");
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to create task");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to create task"));
     } finally {
       setCreatingIssue(false);
+    }
+  };
+
+  const handleQuickAdd = async (e: FormEvent) => {
+    e.preventDefault();
+    const title = quickTaskTitle.trim();
+    if (!quickTaskSection || !title || quickAdding) return;
+    setQuickAdding(true);
+    try {
+      await api.createIssue(quickTaskSection.id, { title, description: "" });
+      setQuickTaskTitle("");
+      await refetchBoard();
+      sendBoardChanged();
+      toast.success(`Added to ${quickTaskSection.title}`);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to create task"));
+    } finally {
+      setQuickAdding(false);
     }
   };
 
@@ -420,12 +517,12 @@ function WorkspacePage() {
         setConfettiTrigger(true);
         setTimeout(() => setConfettiTrigger(false), 100);
       }
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to move task");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to move task"));
     }
   };
 
-  if (hasToken === null || meLoading) {
+  if (hasToken && meLoading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center gap-2 text-sm text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin text-primary" />
@@ -434,9 +531,23 @@ function WorkspacePage() {
     );
   }
 
-  if (!me) return null;
+  if (!hasToken) return <GuestWorkspace />;
+  if (!me) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
+        <p>We could not load your workspace. Check the backend connection and try again.</p>
+        <Button onClick={() => queryClient.invalidateQueries({ queryKey: ["me"] })}>
+          Try again
+        </Button>
+        <Button variant="ghost" onClick={handleSignOut}>
+          Continue as guest
+        </Button>
+      </div>
+    );
+  }
 
   const userInitials = me.email.slice(0, 2).toUpperCase();
+  const isGuest = me.email.startsWith("guest-") && me.email.endsWith("@syncboard.invalid");
 
   return (
     <div className="workspace-shell">
@@ -497,6 +608,18 @@ function WorkspacePage() {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {activeBoardId && (
+          <nav className="sidebar-nav workspace-shortcuts" aria-label="Workspace shortcuts">
+            <p className="sidebar-label">WORKSPACE</p>
+            <a className="sidebar-link shortcut-link" href="#daily-overview">
+              <PanelsTopLeft size={16} /> Overview
+            </a>
+            <a className="sidebar-link shortcut-link" href="#board-workspace">
+              <Columns3 size={16} /> Board
+            </a>
+          </nav>
+        )}
 
         {/* Boards List */}
         <div className="sidebar-projects flex-1 overflow-y-auto mt-2">
@@ -561,7 +684,7 @@ function WorkspacePage() {
             >
               <span className="avatar avatar--mj">{userInitials}</span>
               <span className="profile-copy">
-                <strong>{me.email}</strong>
+                <strong>{isGuest ? "Guest" : me.email}</strong>
                 <small>{me.description || "Team member"}</small>
               </span>
             </button>
@@ -620,20 +743,32 @@ function WorkspacePage() {
                   <span>AI Suggestions</span>
                 </Button>
                 <div className="topbar-divider" />
-                <div
-                  className="flex items-center gap-2"
-                  title={isConnected ? "WebSocket connected" : "Disconnected"}
-                >
+                <div className="flex items-center gap-2" title={connectionMessage}>
                   <span
-                    className={`inline-flex items-center gap-1.5 rounded px-2 py-1 text-[10px] font-semibold border ${
-                      isConnected
-                        ? "border-primary/30 text-primary bg-primary/10"
-                        : "border-border text-muted-foreground bg-surface-0"
-                    }`}
+                    className={`connection-pill ${isConnected ? "is-live" : connectionStatus === "access-denied" || connectionStatus === "unavailable" ? "has-error" : "is-connecting"}`}
+                    role="status"
+                    aria-live="polite"
                   >
                     {isConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-                    {isConnected ? "Live" : "Offline"}
+                    {connectionStatus === "live"
+                      ? "Live sync"
+                      : connectionStatus === "connecting"
+                        ? "Connecting"
+                        : connectionStatus === "reconnecting"
+                          ? "Reconnecting"
+                          : "Sync unavailable"}
                   </span>
+                  {!isConnected && connectionStatus !== "connecting" && (
+                    <button
+                      type="button"
+                      className="connection-retry"
+                      onClick={retryConnection}
+                      title="Retry live connection"
+                      aria-label="Retry live connection"
+                    >
+                      <RefreshCw size={14} />
+                    </button>
+                  )}
                   {onlineUsers.length > 0 && (
                     <div
                       className="team-stack"
@@ -656,6 +791,27 @@ function WorkspacePage() {
         </header>
 
         <div className="workspace-content flex-1 w-full">
+          {isGuest && (
+            <div className="guest-account-banner">
+              <span>
+                This is your guest workspace. It stays available in this browser for 90 days.
+              </span>
+              <a href="/login">
+                Create an account for a permanent identity <ArrowRight size={14} />
+              </a>
+            </div>
+          )}
+          {activeBoardId && !isConnected && connectionStatus !== "connecting" && (
+            <div className="sync-notice" role="status">
+              <WifiOff size={16} />
+              <span>
+                {connectionMessage} The board checks for updates every 15 seconds meanwhile.
+              </span>
+              <button type="button" onClick={retryConnection}>
+                Retry
+              </button>
+            </div>
+          )}
           {/* No organization onboarding */}
           {!orgsLoading && memberships.length === 0 && (
             <div className="flex flex-col items-center justify-center py-20 text-center max-w-md mx-auto">
@@ -713,55 +869,149 @@ function WorkspacePage() {
           {/* Active Board View */}
           {activeBoardId && boardDetail && (
             <>
-              {/* Stats Section */}
-              <section className="stats-section">
-                <div className="stat-card stat-card--cyan">
-                  <span className="stat-label">To Do</span>
-                  <span className="stat-value">{stats.todoCount}</span>
-                  <span className="stat-change stat-change--negative">
-                    <ArrowDown className="h-3 w-3" />
-                    Pending
-                  </span>
-                  <div className="stat-icon">
-                    <FolderPlus className="h-5 w-5" />
+              <section className="daily-overview" id="daily-overview" aria-label="Board overview">
+                <div className="daily-hero">
+                  <div className="daily-hero-copy">
+                    <span className="daily-eyebrow">
+                      <span /> WORKSPACE OVERVIEW
+                    </span>
+                    <h1>
+                      {stats.inProgressCount > 0
+                        ? `${stats.inProgressCount} ${stats.inProgressCount === 1 ? "task" : "tasks"} in motion.`
+                        : "Ready when you are."}
+                    </h1>
+                    <p>
+                      {boardDetail.title} <span aria-hidden="true">·</span> {stats.todoCount} ready
+                      to start <span aria-hidden="true">·</span> {stats.doneCount} completed
+                    </p>
+                  </div>
+                  <div className="daily-hero-aside" aria-label="Board progress">
+                    <div className="daily-progress-heading">
+                      <span className="daily-progress-label">BOARD PROGRESS</span>
+                      <strong>{stats.completionRate}%</strong>
+                    </div>
+                    <div
+                      className="daily-progress-track"
+                      role="progressbar"
+                      aria-label="Board completion"
+                      aria-valuenow={stats.completionRate}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <span style={{ width: `${stats.completionRate}%` }} />
+                    </div>
+                    <p>
+                      <strong>{stats.doneCount}</strong> of {totalIssues} tasks finished
+                    </p>
                   </div>
                 </div>
-                <div className="stat-card stat-card--amber">
-                  <span className="stat-label">In Progress</span>
-                  <span className="stat-value">{stats.inProgressCount}</span>
-                  <span className="stat-change">
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                    Active
-                  </span>
-                  <div className="stat-icon">
-                    <Loader2 className="h-5 w-5" />
-                  </div>
+
+                <div className="daily-command-row">
+                  <form className="quick-task-form" onSubmit={handleQuickAdd}>
+                    <Plus size={18} aria-hidden="true" />
+                    <input
+                      aria-label="Quick add task"
+                      value={quickTaskTitle}
+                      onChange={(event) => setQuickTaskTitle(event.target.value)}
+                      placeholder={
+                        quickTaskSection ? "Add a task to your board…" : "Add a column to start"
+                      }
+                      disabled={!quickTaskSection || quickAdding}
+                      maxLength={200}
+                    />
+                    <button
+                      type="submit"
+                      disabled={!quickTaskTitle.trim() || !quickTaskSection || quickAdding}
+                    >
+                      {quickAdding ? (
+                        <Loader2 size={16} className="animate-spin" />
+                      ) : (
+                        <ArrowRight size={17} />
+                      )}
+                      <span>Add</span>
+                    </button>
+                  </form>
+                  <button
+                    className="daily-detailed-task"
+                    type="button"
+                    onClick={() => openCreateIssueDialog()}
+                    disabled={!quickTaskSection}
+                  >
+                    <Plus size={16} /> Add details
+                  </button>
                 </div>
-                <div className="stat-card stat-card--lime">
-                  <span className="stat-label">Completed</span>
-                  <span className="stat-value">{stats.doneCount}</span>
-                  <span className="stat-change stat-change--positive">
-                    <Check className="h-3 w-3" />
-                    {stats.completionRate}% done
-                  </span>
-                  <div className="stat-icon">
-                    <Check className="h-5 w-5" />
+
+                <div className="daily-lower">
+                  <div className="focus-panel">
+                    <div className="focus-panel-heading">
+                      <div>
+                        <span className="section-kicker">THE NEXT MOVE</span>
+                        <h2>Pick up where you left off</h2>
+                      </div>
+                      <span className="focus-count">{focusTasks.length} shown</span>
+                    </div>
+                    {focusTasks.length ? (
+                      <div className="focus-task-list">
+                        {focusTasks.map(({ issue, section }) => (
+                          <button
+                            type="button"
+                            className="focus-task"
+                            key={issue.id}
+                            onClick={() => setSelectedIssue(issue)}
+                          >
+                            <span className="focus-task-mark" aria-hidden="true" />
+                            <span className="focus-task-copy">
+                              <strong>{issue.title}</strong>
+                              <small>{section.title}</small>
+                            </span>
+                            <ArrowRight size={16} className="focus-task-arrow" />
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="focus-empty">
+                        <span>All clear for now.</span>
+                        <p>Add your first task above, or open the board to plan the next step.</p>
+                      </div>
+                    )}
                   </div>
-                </div>
-                <div className="stat-card">
-                  <span className="stat-label">Total Tasks</span>
-                  <span className="stat-value">{totalIssues}</span>
-                  <span className="stat-change">
-                    <Layers className="h-3 w-3" />
-                    All tasks
-                  </span>
-                  <div className="stat-icon">
-                    <Layers className="h-5 w-5" />
+                  <div className="snapshot-panel">
+                    <span className="section-kicker">AT A GLANCE</span>
+                    <h2>Board pulse</h2>
+                    <div className="snapshot-line">
+                      <span>
+                        <i className="snapshot-dot snapshot-dot--todo" />
+                        To do
+                      </span>
+                      <strong>{stats.todoCount}</strong>
+                    </div>
+                    <div className="snapshot-line">
+                      <span>
+                        <i className="snapshot-dot snapshot-dot--progress" />
+                        In progress
+                      </span>
+                      <strong>{stats.inProgressCount}</strong>
+                    </div>
+                    <div className="snapshot-line">
+                      <span>
+                        <i className="snapshot-dot snapshot-dot--done" />
+                        Done
+                      </span>
+                      <strong>{stats.doneCount}</strong>
+                    </div>
+                    <div className="snapshot-footer">
+                      <span>
+                        {totalIssues} tasks in {boardDetail.title}
+                      </span>
+                      <a href="#board-workspace">
+                        View all <ArrowRight size={14} />
+                      </a>
+                    </div>
                   </div>
                 </div>
               </section>
 
-              <section className="board-intro">
+              <section className="board-intro" id="board-workspace">
                 <div className="board-title-group">
                   <div className="board-overline">
                     <span className="board-dot board-dot--lime" />
@@ -815,12 +1065,55 @@ function WorkspacePage() {
                     className="add-task-button"
                     onClick={() => openCreateIssueDialog()}
                     disabled={sections.length === 0}
+                    title="Add a task (N)"
                   >
                     <Plus />
                     <span>Add task</span>
                   </Button>
                 </div>
               </section>
+
+              <div className="board-viewbar" aria-label="Board display options">
+                <div className="board-view-switch" role="group" aria-label="View mode">
+                  <button
+                    type="button"
+                    className={viewMode === "board" ? "selected" : ""}
+                    onClick={() => setViewMode("board")}
+                  >
+                    Board
+                  </button>
+                  <button
+                    type="button"
+                    className={viewMode === "list" ? "selected" : ""}
+                    onClick={() => setViewMode("list")}
+                  >
+                    List
+                  </button>
+                </div>
+                <div className="board-view-filters" role="group" aria-label="Task filter">
+                  {(["all", "active", "done"] as const).map((filter) => (
+                    <button
+                      type="button"
+                      key={filter}
+                      className={taskFilter === filter ? "selected" : ""}
+                      onClick={() => setTaskFilter(filter)}
+                    >
+                      {filter === "all" ? "All tasks" : filter === "active" ? "Active" : "Done"}
+                    </button>
+                  ))}
+                </div>
+                <label className="board-sort">
+                  Sort{" "}
+                  <select
+                    value={sortMode}
+                    onChange={(event) => setSortMode(event.target.value as "board" | "az")}
+                  >
+                    <option value="board">Board order</option>
+                    <option value="az">Title A–Z</option>
+                  </select>
+                </label>
+                <span className="board-visible-count">{visibleIssueCount} shown</span>
+              </div>
 
               <section className="kanban-scroll mt-6" aria-label={`${boardDetail.title} board`}>
                 {boardDetailLoading ? (
@@ -841,6 +1134,38 @@ function WorkspacePage() {
                       </Button>
                     )}
                   </div>
+                ) : viewMode === "list" ? (
+                  <div className="task-list-view">
+                    <div className="task-list-heading">
+                      <span>Task</span>
+                      <span>Stage</span>
+                      <span>Comments</span>
+                      <span>Open</span>
+                    </div>
+                    {filteredSections.flatMap((section) =>
+                      section.issue.map((issue) => (
+                        <button
+                          type="button"
+                          className="task-list-row"
+                          key={issue.id}
+                          onClick={() => setSelectedIssue(issue)}
+                        >
+                          <span className="task-list-title">
+                            <span className="task-list-bullet" />
+                            {issue.title}
+                          </span>
+                          <span className="task-list-stage">{section.title}</span>
+                          <span>{issue._count?.comments ?? 0}</span>
+                          <ArrowRight size={16} />
+                        </button>
+                      )),
+                    )}
+                    {visibleIssueCount === 0 && (
+                      <div className="task-list-empty">
+                        No tasks match this view. Try another filter or search.
+                      </div>
+                    )}
+                  </div>
                 ) : (
                   <div
                     className="kanban-grid"
@@ -851,6 +1176,7 @@ function WorkspacePage() {
                     {filteredSections.map((section, colIdx) => (
                       <section
                         key={section.id}
+                        aria-label={section.title}
                         className={`kanban-column rounded-lg transition-colors ${
                           dragOverSectionId === section.id
                             ? "ring-1 ring-primary/60 bg-primary/5"
@@ -994,15 +1320,21 @@ function WorkspacePage() {
 
                           {section.issue.length === 0 && (
                             <div className="empty-column">
-                              <span className="text-muted-foreground/60">No tasks here</span>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => openCreateIssueDialog(section.id)}
-                                className="text-foreground hover:text-primary transition-colors"
-                              >
-                                <Plus className="h-3.5 w-3.5" /> Add one
-                              </Button>
+                              <span className="text-muted-foreground/60">
+                                {search || taskFilter !== "all"
+                                  ? "No matching tasks"
+                                  : "No tasks here"}
+                              </span>
+                              {!search && taskFilter === "all" && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => openCreateIssueDialog(section.id)}
+                                  className="text-foreground hover:text-primary transition-colors"
+                                >
+                                  <Plus className="h-3.5 w-3.5" /> Add one
+                                </Button>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1014,6 +1346,12 @@ function WorkspacePage() {
             </>
           )}
         </div>
+        <footer className="workspace-footer">
+          <span>Made for focused work, one task at a time.</span>
+          <a href={LINKEDIN_URL} target="_blank" rel="noopener noreferrer">
+            Connect with Himanshu on LinkedIn <ArrowRight size={14} />
+          </a>
+        </footer>
       </main>
 
       {/* Create Board Dialog */}

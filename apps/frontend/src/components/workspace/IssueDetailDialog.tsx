@@ -180,7 +180,7 @@ export function IssueDetailDialog({
       const summary = await aiService.summarizeComments({
         comments: comments.map((c) => ({
           comment: c.comment,
-          author: c.user?.email,
+          ...(c.user?.email ? { author: c.user.email } : {}),
         })),
       });
       setCommentSummary(summary);

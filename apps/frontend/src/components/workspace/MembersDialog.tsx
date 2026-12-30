@@ -1,3 +1,4 @@
+import { getErrorMessage } from "@/lib/error-message";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Loader2, Shield, Trash2, UserPlus } from "lucide-react";
@@ -60,8 +61,8 @@ export function MembersDialog({
       setInviteEmail("");
       queryClient.invalidateQueries({ queryKey: ["org-invitations", orgId] });
       toast.success(`Invitation created for ${res.email}`);
-    } catch (err: any) {
-      toast.error(err?.message?.replace(/_/g, " ") || "Failed to send invite");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to send invite"));
     } finally {
       setInviting(false);
     }
@@ -72,8 +73,8 @@ export function MembersDialog({
       await api.removeMember(userId, orgId);
       queryClient.invalidateQueries({ queryKey: ["members", orgId] });
       toast.success("Member removed");
-    } catch (err: any) {
-      toast.error(err?.message?.replace(/_/g, " ") || "Cannot remove member");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Cannot remove member"));
     }
   };
 

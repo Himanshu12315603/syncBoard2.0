@@ -30,13 +30,7 @@ export function Confetti({ trigger, onComplete }: ConfettiProps) {
       rotationSpeed: number;
     }> = [];
 
-    const colors: string[] = [
-      "#82b440",
-      "#76c4d0",
-      "#c6a632",
-      "#b06c47",
-      "#5cb878",
-    ];
+    const colors: string[] = ["#82b440", "#76c4d0", "#c6a632", "#b06c47", "#5cb878"];
 
     // Create particles
     for (let i = 0; i < 150; i++) {

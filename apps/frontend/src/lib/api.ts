@@ -1,11 +1,42 @@
-export const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000";
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
+const productionApiUrl = "https://syncboard2-0.onrender.com";
+const isLocalUrl = (value: string) =>
+  /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(value);
+export const API_URL = (
+  !import.meta.env.DEV && (!configuredApiUrl || isLocalUrl(configuredApiUrl))
+    ? productionApiUrl
+    : configuredApiUrl || "http://localhost:3000"
+).replace(/\/$/, "");
+export const isApiConfigured = API_URL.length > 0;
 
 // Derive WebSocket URL from API URL for consistency
-const wsProtocol = API_URL.startsWith("https") ? "wss" : "ws";
-const wsUrl = new URL(API_URL);
-wsUrl.protocol = wsProtocol;
-wsUrl.pathname = "/ws";
-export const WS_URL = import.meta.env.VITE_WS_URL || wsUrl.toString();
+export const WS_URL = (() => {
+  const configuredWsUrl = import.meta.env.VITE_WS_URL?.trim();
+  if (
+    configuredWsUrl &&
+    (import.meta.env.DEV || !/^wss?:\/\/(localhost|127\.0\.0\.1)/i.test(configuredWsUrl))
+  ) {
+    try {
+      const url = new URL(configuredWsUrl);
+      if (url.protocol === "https:") url.protocol = "wss:";
+      if (url.protocol === "http:") url.protocol = "ws:";
+      if (url.pathname === "/") url.pathname = "/ws";
+      return url.toString();
+    } catch {
+      return configuredWsUrl;
+    }
+  }
+  if (!isApiConfigured) return null;
+  try {
+    const url = new URL(API_URL);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    url.pathname = "/ws";
+    url.search = "";
+    return url.toString();
+  } catch {
+    return null;
+  }
+})();
 
 const TOKEN_KEY = "syncboard_token";
 
@@ -35,6 +66,13 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  if (!isApiConfigured) {
+    throw new ApiError(
+      0,
+      "API_NOT_CONFIGURED",
+      "Online features are temporarily unavailable. You can still use the starter board.",
+    );
+  }
   const token = getToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -148,6 +186,7 @@ export interface CommentItem {
 
 export const api = {
   // Auth
+  createGuest: () => request<string>("/api/v1/guest", { method: "POST" }),
   signup: (body: { email: string; password: string; profile: string; description: string }) =>
     request<string>("/api/v1/signup", { method: "POST", body: JSON.stringify(body) }),
 
