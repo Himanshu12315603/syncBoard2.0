@@ -30,7 +30,7 @@ import {
 import { toast } from "sonner";
 
 import { api, ApiError, clearToken, getToken, type IssueItem, type SectionItem } from "@/lib/api";
-import { useBoardWebSocket } from "@/hooks/use-board-ws";
+import { useBoardWebSocket, type OnlineUser } from "@/hooks/use-board-ws";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -63,7 +63,9 @@ import { AIAssistantButton } from "@/components/workspace/AIAssistantButton";
 import { SmartTaskSuggestions } from "@/components/workspace/SmartTaskSuggestions";
 import { Confetti } from "@/components/workspace/Confetti";
 import { GuestWorkspace } from "@/components/workspace/GuestWorkspace";
+import { PersonAvatar } from "@/components/workspace/PersonAvatar";
 import { LINKEDIN_URL } from "@/lib/site";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -79,6 +81,23 @@ export const Route = createFileRoute("/")({
 });
 
 const BOARD_TONES = ["lime", "cyan", "amber"] as const;
+
+function personName(email?: string) {
+  if (!email) return "Teammate";
+  if (email.startsWith("guest-") && email.endsWith("@syncboard.invalid")) return "Guest";
+  const name =
+    email
+      .split("@")[0]
+      ?.replace(/[._-]+/g, " ")
+      .trim() || "Teammate";
+  return name.replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function presenceActivity(user: OnlineUser) {
+  if (user.activity?.type === "viewing_issue") return `Viewing ${user.activity.issueTitle}`;
+  if (user.activity?.type === "creating_issue") return "Creating a task";
+  return `On ${user.boardTitle || "this board"}`;
+}
 
 function WorkspacePage() {
   const queryClient = useQueryClient();
@@ -120,6 +139,7 @@ function WorkspacePage() {
   const [creatingIssue, setCreatingIssue] = useState(false);
   const [quickTaskTitle, setQuickTaskTitle] = useState("");
   const [quickAdding, setQuickAdding] = useState(false);
+  const isWritingQuickTask = quickTaskTitle.trim().length > 0;
 
   const [selectedIssue, setSelectedIssue] = useState<IssueItem | null>(null);
 
@@ -242,6 +262,7 @@ function WorkspacePage() {
     onlineUsers,
     sendIssueMoved,
     sendBoardChanged,
+    sendActivity,
   } = useBoardWebSocket({
     boardId: activeBoardId,
     onIssueMoved: handleWsIssueMoved,
@@ -255,6 +276,25 @@ function WorkspacePage() {
     }, 15000);
     return () => clearInterval(timer);
   }, [activeBoardId, isConnected, queryClient]);
+
+  useEffect(() => {
+    if (!activeBoardId || !isConnected) return;
+    if (selectedIssue?.boardId === activeBoardId) {
+      sendActivity("viewing_issue", selectedIssue.id);
+    } else if (createIssueOpen || isWritingQuickTask) {
+      sendActivity("creating_issue");
+    } else {
+      sendActivity("board");
+    }
+  }, [
+    activeBoardId,
+    isConnected,
+    selectedIssue?.id,
+    selectedIssue?.boardId,
+    createIssueOpen,
+    isWritingQuickTask,
+    sendActivity,
+  ]);
 
   const sections = useMemo(() => boardDetail?.section ?? [], [boardDetail]);
 
@@ -546,8 +586,8 @@ function WorkspacePage() {
     );
   }
 
-  const userInitials = me.email.slice(0, 2).toUpperCase();
   const isGuest = me.email.startsWith("guest-") && me.email.endsWith("@syncboard.invalid");
+  const otherOnlineUsers = onlineUsers.filter((user) => user.id !== me.id);
 
   return (
     <div className="workspace-shell">
@@ -682,7 +722,7 @@ function WorkspacePage() {
               onClick={() => setProfileOpen(true)}
               className="flex items-center gap-2.5 flex-1 min-w-0 text-left hover:opacity-80 cursor-pointer"
             >
-              <span className="avatar avatar--mj">{userInitials}</span>
+              <PersonAvatar identity={me.id} />
               <span className="profile-copy">
                 <strong>{isGuest ? "Guest" : me.email}</strong>
                 <small>{me.description || "Team member"}</small>
@@ -769,21 +809,77 @@ function WorkspacePage() {
                       <RefreshCw size={14} />
                     </button>
                   )}
-                  {onlineUsers.length > 0 && (
-                    <div
-                      className="team-stack"
-                      title={`${onlineUsers.length} other collaborator(s) online`}
-                    >
-                      {onlineUsers.slice(0, 4).map((u) => (
-                        <span key={u.id} className="avatar avatar--ak" title={u.email || u.id}>
-                          {(u.email || "U").slice(0, 2).toUpperCase()}
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        className="presence-trigger"
+                        aria-label={`Show workspace activity${isConnected ? `, ${otherOnlineUsers.length + 1} online` : ""}`}
+                      >
+                        <span className="presence-avatars" aria-hidden="true">
+                          <PersonAvatar identity={me.id} />
+                          {otherOnlineUsers.slice(0, 2).map((user) => (
+                            <PersonAvatar identity={user.id} key={user.id} />
+                          ))}
                         </span>
-                      ))}
-                      {onlineUsers.length > 4 && (
-                        <span className="team-add">+{onlineUsers.length - 4}</span>
+                        <span>
+                          {isConnected ? `${otherOnlineUsers.length + 1} online` : "People"}
+                        </span>
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" className="presence-popover">
+                      <div className="presence-heading">
+                        <div>
+                          <span>WORKSPACE ACTIVITY</span>
+                          <strong>People here now</strong>
+                        </div>
+                        <span className="presence-count">
+                          {isConnected ? otherOnlineUsers.length + 1 : "–"}
+                        </span>
+                      </div>
+                      <div className="presence-list">
+                        <div className="presence-person">
+                          <PersonAvatar identity={me.id} />
+                          <div>
+                            <strong>
+                              {personName(me.email)} <small>(you)</small>
+                            </strong>
+                            <small>{me.email}</small>
+                            <span>
+                              {selectedIssue?.boardId === activeBoardId
+                                ? `Viewing ${selectedIssue.title}`
+                                : createIssueOpen || isWritingQuickTask
+                                  ? "Creating a task"
+                                  : `On ${boardDetail?.title || "this board"}`}
+                            </span>
+                          </div>
+                          <i className={isConnected ? "presence-dot is-online" : "presence-dot"} />
+                        </div>
+                        {otherOnlineUsers.map((user) => (
+                          <div className="presence-person" key={user.id}>
+                            <PersonAvatar identity={user.id} />
+                            <div>
+                              <strong>{personName(user.email)}</strong>
+                              <small>{user.email || "Workspace member"}</small>
+                              <span title={presenceActivity(user)}>{presenceActivity(user)}</span>
+                            </div>
+                            <i className="presence-dot is-online" />
+                          </div>
+                        ))}
+                      </div>
+                      {!isConnected && (
+                        <p className="presence-note">Live presence is reconnecting.</p>
                       )}
-                    </div>
-                  )}
+                      {isConnected && otherOnlineUsers.length === 0 && (
+                        <p className="presence-note">
+                          You are the only person in this workspace right now.
+                        </p>
+                      )}
+                      <p className="presence-privacy">
+                        Activity shows the task someone has open, or their current board.
+                      </p>
+                    </PopoverContent>
+                  </Popover>
                 </div>
               </>
             )}

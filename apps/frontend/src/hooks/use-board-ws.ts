@@ -5,6 +5,12 @@ export interface OnlineUser {
   id: string;
   email?: string;
   profile?: string | null;
+  boardId?: string;
+  boardTitle?: string;
+  activity?:
+    | { type: "board" }
+    | { type: "creating_issue" }
+    | { type: "viewing_issue"; issueId: string; issueTitle: string };
 }
 
 interface UseBoardWsOptions {
@@ -102,12 +108,16 @@ export function useBoardWebSocket({ boardId, onIssueMoved, onBoardChanged }: Use
               ? msg.users.map((u: string | OnlineUser) => (typeof u === "string" ? { id: u } : u))
               : [];
             setOnlineUsers(users);
-          } else if (msg.type === "join") {
+          } else if (msg.type === "presence_join" || msg.type === "presence_activity") {
+            const user = msg.user as OnlineUser | undefined;
+            if (!user?.id) return;
             setOnlineUsers((prev) => {
-              if (prev.some((u) => u.id === msg.id)) return prev;
-              return [...prev, { id: msg.id, email: msg.email, profile: msg.profile }];
+              const existing = prev.find((item) => item.id === user.id);
+              return existing
+                ? prev.map((item) => (item.id === user.id ? { ...item, ...user } : item))
+                : [...prev, user];
             });
-          } else if (msg.type === "leave") {
+          } else if (msg.type === "presence_leave") {
             setOnlineUsers((prev) => prev.filter((u) => u.id !== msg.id));
           } else if (msg.type === "issue_moved") {
             onIssueMovedRef.current?.(msg.issueId, msg.sectionId);
@@ -178,6 +188,17 @@ export function useBoardWebSocket({ boardId, onIssueMoved, onBoardChanged }: Use
     }
   }, []);
 
+  const sendActivity = useCallback(
+    (state: "board" | "creating_issue" | "viewing_issue", issueId?: string) => {
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({ type: "activity", state, ...(issueId ? { issueId } : {}) }),
+        );
+      }
+    },
+    [],
+  );
+
   return {
     isConnected: connectionStatus === "live",
     connectionStatus,
@@ -186,5 +207,6 @@ export function useBoardWebSocket({ boardId, onIssueMoved, onBoardChanged }: Use
     onlineUsers,
     sendIssueMoved,
     sendBoardChanged,
+    sendActivity,
   };
 }

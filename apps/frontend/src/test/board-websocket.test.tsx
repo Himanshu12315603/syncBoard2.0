@@ -47,4 +47,58 @@ describe("board WebSocket", () => {
     expect(result.current.connectionMessage).toBe("Board access denied");
     unmount();
   });
+
+  it("keeps workspace presence and task activity current", () => {
+    globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
+    const { result, unmount } = renderHook(() => useBoardWebSocket({ boardId: "board-1" }));
+    const socket = instances[0]!;
+    act(() => socket.onopen?.());
+    act(() => socket.onmessage?.({ data: JSON.stringify({ type: "joined", boardId: "board-1" }) }));
+    act(() =>
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: "initial_state",
+          users: [
+            {
+              id: "person-2",
+              email: "alex@example.com",
+              boardTitle: "Launch",
+              activity: { type: "board" },
+            },
+          ],
+        }),
+      }),
+    );
+    expect(result.current.onlineUsers).toHaveLength(1);
+
+    act(() =>
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: "presence_activity",
+          user: {
+            id: "person-2",
+            email: "alex@example.com",
+            boardTitle: "Launch",
+            activity: { type: "viewing_issue", issueId: "issue-1", issueTitle: "Write copy" },
+          },
+        }),
+      }),
+    );
+    expect(result.current.onlineUsers[0]?.activity).toEqual({
+      type: "viewing_issue",
+      issueId: "issue-1",
+      issueTitle: "Write copy",
+    });
+
+    act(() => result.current.sendActivity("viewing_issue", "issue-2"));
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({ type: "activity", state: "viewing_issue", issueId: "issue-2" }),
+    );
+
+    act(() =>
+      socket.onmessage?.({ data: JSON.stringify({ type: "presence_leave", id: "person-2" }) }),
+    );
+    expect(result.current.onlineUsers).toHaveLength(0);
+    unmount();
+  });
 });
