@@ -1,5 +1,7 @@
 # SyncBoard 2.0
 
+For the current Render and Vercel setup, see [DEPLOYMENT.md](DEPLOYMENT.md).
+
 A modern, real-time collaborative project management platform inspired by Trello, built with cutting-edge web technologies. SyncBoard enables teams to plan, track, and manage tasks with live collaboration features.
 
 ![SyncBoard](https://img.shields.io/badge/SyncBoard-2.0-blue)
@@ -141,8 +143,8 @@ syncBoard2.0/
 
 ### First Time Setup
 
-1. **Sign Up / Login**: Create an account or log in
-2. **Create a Workspace**: Click "Create workspace" in the sidebar
+1. **Explore without signing in**: Use the starter board on the home page, or open a full guest workspace. Starter board tasks stay in this browser and are separate from server-backed workspaces.
+2. **Create a Workspace**: In an account, click "Create workspace" in the sidebar. A full guest workspace starts with one workspace and board.
 3. **Create a Board**: As an admin, click the "+" button next to "BOARDS"
 4. **Add Columns**: Create sections like "To Do", "In Progress", "Done"
 5. **Add Tasks**: Click the "+" button in any column to create issues
@@ -216,6 +218,7 @@ npx prisma migrate reset
 ### API Endpoints
 
 #### Authentication
+- `POST /api/v1/guest` - Create a temporary full workspace without sign-in
 - `POST /api/v1/signup` - Register new user
 - `POST /api/v1/signin` - Login user
 - `GET /api/v1/user/me` - Get current user
